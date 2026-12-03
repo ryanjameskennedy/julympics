@@ -1,0 +1,48 @@
+name: Go public on Christmas Eve
+
+on:
+  schedule:
+    - cron: '0 6 24 12 *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Only check that the RELEASE_TOKEN secret works, change nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  go-public:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check the token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The RELEASE_TOKEN repository secret is missing"
+            exit 1
+          fi
+          gh repo view "$REPO" --json name,visibility
+          gh workflow list --repo "$REPO"
+
+      - name: Make the repository public
+        if: ${{ !inputs.check_only }}
+        run: gh repo edit "$REPO" --visibility public --accept-visibility-change-consequences
+
+      - name: Turn on GitHub Pages
+        if: ${{ !inputs.check_only }}
+        run: |
+          gh api -X POST "repos/$REPO/pages" -f build_type=workflow \
+            || gh api -X PUT "repos/$REPO/pages" -f build_type=workflow
+
+      - name: Deploy the game
+        if: ${{ !inputs.check_only }}
+        run: gh workflow run deploy.yml --repo "$REPO" --ref master
+
+      - name: Stop this workflow from running next year
+        if: ${{ !inputs.check_only }}
+        run: gh workflow disable go-public.yml --repo "$REPO"

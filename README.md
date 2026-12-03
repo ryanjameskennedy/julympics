@@ -27,3 +27,21 @@ Open http://localhost:5173.
 ## Deploy
 
 Pushing to `master` builds and publishes to GitHub Pages via `.github/workflows/deploy.yml`. In the repository settings, set **Pages → Source** to **GitHub Actions** once.
+
+### Christmas Eve release
+
+`.github/workflows/go-public.yml` runs at 06:00 UTC (07:00 in Sweden) on 24 December. It makes the repository public, turns on Pages, runs the deploy and then disables itself.
+
+It needs a fine-grained personal access token for this repository only, with these repository permissions:
+
+- Administration: Read and write
+- Pages: Read and write
+- Actions: Read and write
+
+Save it as the `RELEASE_TOKEN` repository secret:
+
+```bash
+gh secret set RELEASE_TOKEN --repo ryanjameskennedy/julympics
+```
+
+To test the token without changing anything, run the workflow from the Actions tab with **check_only** ticked. To release early, run it with **check_only** unticked.
