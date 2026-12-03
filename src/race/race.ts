@@ -1,0 +1,252 @@
+import { PLAYER_NAME, PLAYER_NATION } from '../config';
+import { CPU_ATHLETES, type AthleteProfile } from '../data/athletes';
+import type { NationCode } from '../data/nations';
+import { LAP_LENGTH, PENALTY_LOOP_LENGTH } from './course';
+import { newSkier, type SkierState } from './physics';
+
+export type Stance = 'prone' | 'standing';
+export type FormatId = 'sprint' | 'mass';
+export type DifficultyId = 'training' | 'worldcup' | 'olympics';
+export type LegKind = 'ski' | 'range' | 'penalty';
+
+export interface FormatDef {
+  id: FormatId;
+  name: string;
+  laps: number;
+  stages: Stance[];
+  startInterval: number;
+}
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  blurb: string;
+  lapFactor: number;
+  accuracy: number;
+}
+
+export const FORMATS: Record<FormatId, FormatDef> = {
+  sprint: { id: 'sprint', name: '7.5 km Sprint', laps: 3, stages: ['prone', 'standing'], startInterval: 30 },
+  mass: {
+    id: 'mass',
+    name: '12.5 km Mass Start',
+    laps: 5,
+    stages: ['prone', 'prone', 'standing', 'standing'],
+    startInterval: 0,
+  },
+};
+
+export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
+  training: { id: 'training', name: 'Training', blurb: 'Relaxed rivals', lapFactor: 1.06, accuracy: -0.05 },
+  worldcup: { id: 'worldcup', name: 'World Cup', blurb: 'Norway at full strength', lapFactor: 1, accuracy: 0 },
+  olympics: { id: 'olympics', name: 'Olympics', blurb: 'Everyone peaks today', lapFactor: 0.985, accuracy: 0.02 },
+};
+
+export interface Leg {
+  kind: LegKind;
+  index: number;
+  stance?: Stance;
+}
+
+export interface Competitor {
+  id: string;
+  name: string;
+  nation: NationCode;
+  isPlayer: boolean;
+  bib: number;
+  startOffset: number;
+  legTimes: number[];
+  misses: number[];
+}
+
+export interface CompetitorPosition {
+  started: boolean;
+  finished: boolean;
+  legIndex: number;
+  legFraction: number;
+}
+
+export interface Standing {
+  competitor: Competitor;
+  time: number;
+  gap: number;
+  rank: number;
+}
+
+const BASE_LAP = 385;
+const SHOTS_PER_STAGE = 5;
+
+function gauss(): number {
+  const u = 1 - Math.random();
+  const v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function shuffle<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export function buildLegs(format: FormatDef): Leg[] {
+  const legs: Leg[] = [];
+  for (let lap = 0; lap < format.laps; lap++) {
+    legs.push({ kind: 'ski', index: lap });
+    if (lap < format.stages.length) {
+      legs.push({ kind: 'range', index: lap, stance: format.stages[lap] });
+      legs.push({ kind: 'penalty', index: lap });
+    }
+  }
+  return legs;
+}
+
+export function penaltyLoopSeconds(lapSeconds: number): number {
+  return PENALTY_LOOP_LENGTH / (LAP_LENGTH / lapSeconds) + 1;
+}
+
+function planCpu(profile: AthleteProfile, legs: Leg[], difficulty: DifficultyDef): { legTimes: number[]; misses: number[] } {
+  const baseLap = BASE_LAP * (1 + (95 - profile.ski) * 0.006) * difficulty.lapFactor;
+  const spread = 0.012 * (1.6 - profile.consistency);
+  const legTimes: number[] = [];
+  const misses: number[] = [];
+  let lastLap = baseLap;
+  for (const leg of legs) {
+    if (leg.kind === 'ski') {
+      lastLap = baseLap * (1 + leg.index * 0.003) * (1 + gauss() * spread) + (leg.index === 0 ? 4 : 0);
+      legTimes.push(lastLap);
+    } else if (leg.kind === 'range') {
+      const standing = leg.stance === 'standing';
+      const p = Math.min(0.99, Math.max(0.5, (standing ? profile.standing : profile.prone) + difficulty.accuracy));
+      let m = 0;
+      for (let shot = 0; shot < SHOTS_PER_STAGE; shot++) if (Math.random() > p) m++;
+      misses.push(m);
+      legTimes.push(profile.rangeTime + Math.abs(gauss()) * 2 + (standing ? 2 : 0));
+    } else {
+      legTimes.push(misses[leg.index] * penaltyLoopSeconds(lastLap));
+    }
+  }
+  return { legTimes, misses };
+}
+
+export class Race {
+  readonly format: FormatDef;
+  readonly difficulty: DifficultyDef;
+  readonly legs: Leg[];
+  readonly competitors: Competitor[];
+  readonly player: Competitor;
+  readonly skier: SkierState;
+  legIndex = 0;
+  globalClock: number;
+
+  constructor(formatId: FormatId, difficultyId: DifficultyId) {
+    this.format = FORMATS[formatId];
+    this.difficulty = DIFFICULTIES[difficultyId];
+    this.legs = buildLegs(this.format);
+    this.skier = newSkier();
+
+    const cpus: Competitor[] = CPU_ATHLETES.map((profile) => ({
+      id: profile.id,
+      name: profile.name,
+      nation: profile.nation,
+      isPlayer: false,
+      bib: 0,
+      startOffset: 0,
+      ...planCpu(profile, this.legs, this.difficulty),
+    }));
+    this.player = {
+      id: 'player',
+      name: PLAYER_NAME,
+      nation: PLAYER_NATION,
+      isPlayer: true,
+      bib: 0,
+      startOffset: 0,
+      legTimes: [],
+      misses: [],
+    };
+
+    const order = shuffle(cpus);
+    order.splice(Math.min(7, order.length), 0, this.player);
+    order.forEach((c, i) => {
+      c.bib = i + 1;
+      c.startOffset = i * this.format.startInterval;
+    });
+    this.competitors = order;
+    this.globalClock = this.player.startOffset;
+  }
+
+  get currentLeg(): Leg | undefined {
+    return this.legs[this.legIndex];
+  }
+
+  get playerElapsed(): number {
+    return this.globalClock - this.player.startOffset;
+  }
+
+  get finished(): boolean {
+    return this.legIndex >= this.legs.length;
+  }
+
+  advance(raceSeconds: number): void {
+    this.globalClock += raceSeconds;
+  }
+
+  completeLeg(duration: number, misses?: number): void {
+    this.player.legTimes.push(duration);
+    if (misses !== undefined) this.player.misses.push(misses);
+    this.legIndex++;
+    while (this.currentLeg?.kind === 'penalty' && this.player.misses[this.currentLeg.index] === 0) {
+      this.player.legTimes.push(0);
+      this.legIndex++;
+    }
+  }
+
+  cumulative(c: Competitor, legIdx: number): number {
+    let t = 0;
+    for (let i = 0; i <= legIdx; i++) t += c.legTimes[i] ?? 0;
+    return t;
+  }
+
+  standingsAt(legIdx: number): Standing[] {
+    const entries = this.competitors
+      .filter((c) => c.legTimes.length > legIdx)
+      .map((c) => ({ competitor: c, time: this.cumulative(c, legIdx) }))
+      .sort((a, b) => a.time - b.time);
+    const best = entries[0]?.time ?? 0;
+    return entries.map((e, i) => ({ ...e, gap: e.time - best, rank: i + 1 }));
+  }
+
+  finalStandings(): Standing[] {
+    return this.standingsAt(this.legs.length - 1);
+  }
+
+  positionOf(c: Competitor): CompetitorPosition {
+    const elapsed = this.globalClock - c.startOffset;
+    if (elapsed < 0) return { started: false, finished: false, legIndex: 0, legFraction: 0 };
+    let t = 0;
+    for (let i = 0; i < c.legTimes.length; i++) {
+      const d = c.legTimes[i];
+      if (elapsed < t + d) return { started: true, finished: false, legIndex: i, legFraction: (elapsed - t) / d };
+      t += d;
+    }
+    return { started: true, finished: true, legIndex: this.legs.length, legFraction: 0 };
+  }
+
+  totalShootingMisses(c: Competitor): number {
+    return c.misses.reduce((a, b) => a + b, 0);
+  }
+}
+
+let current: Race | null = null;
+
+export function startRace(formatId: FormatId, difficultyId: DifficultyId): Race {
+  current = new Race(formatId, difficultyId);
+  return current;
+}
+
+export function getRace(): Race {
+  if (!current) current = new Race('sprint', 'worldcup');
+  return current;
+}
