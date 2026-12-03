@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { sfx, toggleMute } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH, PLAYER_NAME, SKI_TIME_SCALE } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, SKI_TIME_SCALE } from '../config';
 import { NATIONS } from '../data/nations';
 import {
   LAP_COURSE,
@@ -12,8 +12,18 @@ import {
   type Course,
 } from '../race/course';
 import { lapDistanceAt } from '../race/pace';
-import { PHYS, applyPush, cycleSeconds, judgePush, stepSkier, type PushRating, type Side } from '../race/physics';
-import { getRace, type Competitor, type Leg, type Race } from '../race/race';
+import {
+  PHYS,
+  RHYTHM_WINDOWS,
+  applyPush,
+  cycleSeconds,
+  judgePush,
+  stepSkier,
+  type PushRating,
+  type Side,
+} from '../race/physics';
+import { PENALTY_SECONDS, getRace, type Competitor, type Leg, type Race } from '../race/race';
+import { openPause } from './PauseScene';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, drawTree, hash, Snowfall } from '../ui/scenery';
 import { drawSkier, type SkierPose } from '../ui/skier';
@@ -33,7 +43,7 @@ const RATING_TEXT: Record<PushRating, [string, string]> = {
   good: ['GOOD', '#d8f5a2'],
   ok: ['OK', '#ffe066'],
   offbeat: ['OFF BEAT', '#ffa94d'],
-  wrong: ['WRONG SIDE', '#ff6b6b'],
+  wrong: ['OUT OF RHYTHM', '#ff6b6b'],
   double: ['STUMBLE', '#ff6b6b'],
 };
 
@@ -57,7 +67,6 @@ export class SkiScene extends Phaser.Scene {
   private elapsed = 0;
   private countdown = 0;
   private finishing = false;
-  private paused = false;
   private sprinting = false;
   private tucking = false;
   private tiredWarned = false;
@@ -83,7 +92,6 @@ export class SkiScene extends Phaser.Scene {
   private bigText!: Phaser.GameObjects.Text;
   private subText!: Phaser.GameObjects.Text;
   private modeText!: Phaser.GameObjects.Text;
-  private pauseText!: Phaser.GameObjects.Text;
   private signTexts: Phaser.GameObjects.Text[] = [];
   private gateText!: Phaser.GameObjects.Text;
   private bannerTexts: Phaser.GameObjects.Text[] = [];
@@ -113,7 +121,6 @@ export class SkiScene extends Phaser.Scene {
     this.lastBeat = -99;
     this.lastPushAt = -10;
     this.finishing = false;
-    this.paused = false;
     this.tiredWarned = false;
     this.flash = null;
     this.cpuTags.clear();
@@ -198,15 +205,6 @@ export class SkiScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(8)
       .setVisible(false);
-    this.pauseText = text(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'PAUSED\n\nEsc to resume · Q to quit to menu', 30, '#ffffff', {
-      backgroundColor: 'rgba(11,37,69,0.92)',
-      padding: { x: 30, y: 24 },
-      align: 'center',
-    })
-      .setOrigin(0.5)
-      .setDepth(20)
-      .setVisible(false);
-
     this.profile = [];
     for (let s = 0; s <= LAP_LENGTH; s += 25) this.profile.push(LAP_COURSE.heightAt(s));
 
@@ -218,7 +216,11 @@ export class SkiScene extends Phaser.Scene {
     };
     kb.addCapture([Phaser.Input.Keyboard.KeyCodes.LEFT, Phaser.Input.Keyboard.KeyCodes.RIGHT, Phaser.Input.Keyboard.KeyCodes.SPACE]);
     kb.on('keydown', this.onKey, this);
-    this.events.once('shutdown', () => kb.off('keydown', this.onKey, this));
+    this.game.events.on('blur', this.onBlur, this);
+    this.events.once('shutdown', () => {
+      kb.off('keydown', this.onKey, this);
+      this.game.events.off('blur', this.onBlur, this);
+    });
 
     if (this.countdown > 0) {
       this.bigText.setVisible(true);
@@ -231,13 +233,8 @@ export class SkiScene extends Phaser.Scene {
 
   private onKey(ev: KeyboardEvent): void {
     if (ev.repeat) return;
-    if (ev.code === 'Escape') {
-      this.paused = !this.paused;
-      this.pauseText.setVisible(this.paused);
-      return;
-    }
-    if (this.paused) {
-      if (ev.code === 'KeyQ') this.scene.start('Menu');
+    if (ev.code === 'Escape' || ev.code === 'KeyP') {
+      if (!this.finishing) openPause(this);
       return;
     }
     if (ev.code === 'KeyM') {
@@ -269,6 +266,10 @@ export class SkiScene extends Phaser.Scene {
     sfx.push(judgement.quality);
   }
 
+  private onBlur(): void {
+    if (!this.finishing && this.scene.isActive()) openPause(this);
+  }
+
   private showRating(label: string, color: string): void {
     this.ratingText.setText(label).setColor(color).setAlpha(1).setScale(1.15);
     this.tweens.killTweensOf(this.ratingText);
@@ -291,7 +292,6 @@ export class SkiScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
-    if (this.paused) return;
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
     const sk = this.race.skier;
@@ -374,7 +374,7 @@ export class SkiScene extends Phaser.Scene {
     const leader = standings[0];
     const splitLine =
       me.rank === 1
-        ? `${ordinal(1)} · ${PLAYER_NAME} leads!${standings[1] ? `  ${standings[1].competitor.name} ${formatGap(standings[1].gap)}` : ''}`
+        ? `${ordinal(1)} · ${this.race.player.name} leads!${standings[1] ? `  ${standings[1].competitor.name} ${formatGap(standings[1].gap)}` : ''}`
         : `${ordinal(me.rank)} ${formatGap(me.gap)} · Leader: ${leader.competitor.name} (${leader.competitor.nation})`;
 
     if (this.race.finished) {
@@ -684,7 +684,10 @@ export class SkiScene extends Phaser.Scene {
     } else {
       this.lapText.setText(`LAP ${this.leg.index + 1} / ${race.format.laps} · ${race.format.name}`).setColor('#fecc02');
       const km = (this.leg.index * LAP_LENGTH + Math.min(sk.s, LAP_LENGTH)) / 1000;
-      this.distText.setText(`${km.toFixed(2)} / ${((race.format.laps * LAP_LENGTH) / 1000).toFixed(1)} km`);
+      const penalty = race.timePenalty ? race.totalShootingMisses(race.player) * PENALTY_SECONDS : 0;
+      this.distText.setText(
+        `${km.toFixed(2)} / ${((race.format.laps * LAP_LENGTH) / 1000).toFixed(1)} km${penalty ? `  ·  penalty +${formatTime(penalty, false)}` : ''}`,
+      );
     }
 
     const mx = 440;
@@ -756,12 +759,12 @@ export class SkiScene extends Phaser.Scene {
     g.fillStyle(0x23466e, alpha).fillRoundedRect(BAR_X - BAR_HALF, BAR_Y - 7, BAR_HALF * 2, 14, 7);
     const zone = (frac: number) => (1 - Math.cos(Math.PI * 2 * frac)) * BAR_HALF;
     const windows: [number, number][] = [
-      [0.165, 0x8a6d1a],
-      [0.1, 0x6bab3a],
-      [0.05, 0x7CFC9A],
+      [RHYTHM_WINDOWS.ok, 0x8a6d1a],
+      [RHYTHM_WINDOWS.good, 0x6bab3a],
+      [RHYTHM_WINDOWS.perfect, 0x7cfc9a],
     ];
     for (const [w, color] of windows) {
-      const width = zone(w);
+      const width = zone(w / 2);
       g.fillStyle(color, alpha).fillRoundedRect(BAR_X - BAR_HALF, BAR_Y - 7, width, 14, 6);
       g.fillStyle(color, alpha).fillRoundedRect(BAR_X + BAR_HALF - width, BAR_Y - 7, width, 14, 6);
     }
@@ -785,7 +788,8 @@ export class SkiScene extends Phaser.Scene {
     g.fillStyle(0xffffff, alpha).fillCircle(mx, BAR_Y, 11);
     g.lineStyle(3, this.sprinting ? 0xff6b6b : 0x0b2545, alpha).strokeCircle(mx, BAR_Y, 11);
 
-    const mode = this.countdown > 0 ? '' : this.tucking ? 'TUCK' : this.sprinting ? 'SPRINT' : 'Hold SHIFT to sprint · S / ↓ to tuck';
+    const mode =
+      this.countdown > 0 ? '' : this.tucking ? 'TUCK' : this.sprinting ? 'SPRINT' : 'Hold SHIFT to sprint · S / ↓ to tuck · Esc to pause';
     this.modeText.setText(mode).setColor(this.sprinting ? '#c92a2a' : '#0b2545');
   }
 }

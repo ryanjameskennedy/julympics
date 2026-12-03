@@ -1,14 +1,16 @@
 import Phaser from 'phaser';
 import { sfx, toggleMute } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH, PLAYER_NAME } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { NATIONS } from '../data/nations';
-import { recoverAtRange } from '../race/physics';
-import { getRace, type Leg, type Race, type Stance } from '../race/race';
+import { newSkier, recoverAtRange, type SkierState } from '../race/physics';
+import { PENALTY_SECONDS, getRace, type Leg, type Race, type Stance } from '../race/race';
+import { recordPracticeBout } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { drawForest, ensureGradient } from '../ui/scenery';
 import { shade } from '../ui/skier';
 import { text } from '../ui/widgets';
 import { formatGap, formatTime, ordinal } from '../util/format';
+import { openPause } from './PauseScene';
 
 const TARGET_Y = 330;
 const TARGET_SPACING = 175;
@@ -19,6 +21,8 @@ const VIGNETTE_R = 190;
 const SHOTS = 5;
 const SETUP_SECONDS = 3;
 const EXIT_SECONDS = 3;
+const HOLD_SECONDS = 4.5;
+const STRAIN_AFTER = 2.6;
 
 interface StanceFeel {
   body: number;
@@ -29,11 +33,26 @@ interface StanceFeel {
 }
 
 const FEEL: Record<Stance, StanceFeel> = {
-  prone: { body: 7, breath: 11, heart: 3.5, recoil: 24, hitRadius: PRONE_R },
-  standing: { body: 24, breath: 16, heart: 7, recoil: 36, hitRadius: DISC_R },
+  prone: { body: 10, breath: 13, heart: 5, recoil: 28, hitRadius: PRONE_R },
+  standing: { body: 32, breath: 20, heart: 9, recoil: 42, hitRadius: DISC_R },
 };
 
 type Phase = 'arrive' | 'aim' | 'done';
+
+export interface PracticeSetup {
+  stance: Stance;
+  hr: number;
+}
+
+export interface RangeSceneData {
+  toast?: string;
+  practice?: PracticeSetup;
+}
+
+interface PracticeSession {
+  shots: number;
+  hits: number;
+}
 
 interface Vec {
   x: number;
@@ -53,7 +72,8 @@ export class RangeScene extends Phaser.Scene {
   private phase: Phase = 'arrive';
   private elapsed = 0;
   private legTime = 0;
-  private paused = false;
+  private practice?: PracticeSetup;
+  private skier!: SkierState;
   private shots = 0;
   private misses = 0;
   private results: boolean[] = [];
@@ -88,7 +108,6 @@ export class RangeScene extends Phaser.Scene {
   private bannerText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private boardText!: Phaser.GameObjects.Text;
-  private pauseText!: Phaser.GameObjects.Text;
   private spaceKey!: Phaser.Input.Keyboard.Key;
   private toast?: string;
   private breathDisplay = 0;
@@ -98,23 +117,30 @@ export class RangeScene extends Phaser.Scene {
     super('Range');
   }
 
-  init(data: { toast?: string }): void {
+  init(data: RangeSceneData): void {
     this.race = getRace();
-    this.leg = this.race.currentLeg!;
+    this.practice = data?.practice;
+    if (this.practice) {
+      this.leg = { kind: 'range', index: 0, stance: this.practice.stance };
+      this.skier = newSkier(100, this.practice.hr);
+      this.legTime = 0;
+    } else {
+      this.leg = this.race.currentLeg!;
+      this.skier = this.race.skier;
+      this.legTime = SETUP_SECONDS;
+      this.race.advance(SETUP_SECONDS);
+    }
     this.stance = this.leg.stance ?? 'prone';
     this.feel = FEEL[this.stance];
     this.phase = 'arrive';
     this.elapsed = 0;
-    this.legTime = SETUP_SECONDS;
-    this.race.advance(SETUP_SECONDS);
-    this.paused = false;
     this.shots = 0;
     this.misses = 0;
     this.results = [];
     this.hits = [false, false, false, false, false];
     this.flaps = [];
     this.cooldownUntil = 0;
-    this.wind = { speed: Math.round(Math.random() * 25) / 10, dir: Math.random() < 0.5 ? -1 : 1 };
+    this.wind = { speed: Math.round(Math.random() * 35) / 10, dir: Math.random() < 0.5 ? -1 : 1 };
     this.aimBase = { x: GAME_WIDTH / 2, y: TARGET_Y + 140 };
     this.recoil = { y: 0, v: 0 };
     this.heart = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -147,7 +173,10 @@ export class RangeScene extends Phaser.Scene {
 
     this.hud = this.add.graphics().setDepth(5);
     const stageNo = this.leg.index + 1;
-    text(this, 36, 24, `${this.stance.toUpperCase()} · shooting ${stageNo} of ${this.race.format.stages.length}`, 22, '#fecc02').setDepth(6);
+    const title = this.practice
+      ? `${this.stance.toUpperCase()} · practice`
+      : `${this.stance.toUpperCase()} · shooting ${stageNo} of ${this.race.format.stages.length}`;
+    text(this, 36, 24, title, 22, '#fecc02').setDepth(6);
     this.clockText = text(this, 36, 54, '', 34, '#ffffff').setDepth(6);
     this.rangeText = text(this, 36, 96, '', 15, '#c9d9ea').setDepth(6);
     this.hrText = text(this, GAME_WIDTH - 230, 30, '', 22, '#ffffff').setDepth(6);
@@ -178,16 +207,8 @@ export class RangeScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(6);
     this.boardText = text(this, GAME_WIDTH - 236, 150, '', 14, '#ffffff', { lineSpacing: 6 }).setDepth(6);
-    this.pauseText = text(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'PAUSED\n\nEsc to resume · Q to quit to menu', 30, '#ffffff', {
-      backgroundColor: 'rgba(11,37,69,0.95)',
-      padding: { x: 30, y: 24 },
-      align: 'center',
-    })
-      .setOrigin(0.5)
-      .setDepth(20)
-      .setVisible(false);
 
-    const hr = Math.round(this.race.skier.hr);
+    const hr = Math.round(this.skier.hr);
     this.bannerText.setText(`${this.stance === 'prone' ? 'PRONE' : 'STANDING'}\nHeart rate ${hr} bpm`);
     if (this.toast) {
       this.toastText.setText(this.toast).setAlpha(1);
@@ -198,9 +219,13 @@ export class RangeScene extends Phaser.Scene {
     this.spaceKey = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     kb.on('keydown', this.onKey, this);
     this.input.on('pointerdown', this.onPointerDown, this);
+    this.game.events.on('blur', this.onBlur, this);
+    this.events.on('resume', this.onResume, this);
     this.events.once('shutdown', () => {
       kb.off('keydown', this.onKey, this);
       this.input.off('pointerdown', this.onPointerDown, this);
+      this.game.events.off('blur', this.onBlur, this);
+      this.events.off('resume', this.onResume, this);
       this.input.setDefaultCursor('default');
     });
   }
@@ -230,7 +255,8 @@ export class RangeScene extends Phaser.Scene {
       text(this, x, TARGET_Y + 84, String(i + 1), 18, '#3b4a3f').setOrigin(0.5);
     }
     g.fillStyle(0xfecc02, 1).fillRect(GAME_WIDTH / 2 - 485, TARGET_Y - 160, 90, 30);
-    text(this, GAME_WIDTH / 2 - 440, TARGET_Y - 145, `LANE ${((this.race.player.bib - 1) % 30) + 1}`, 15, '#0b2545').setOrigin(0.5);
+    const lane = this.practice ? 'PRACTICE' : `LANE ${((this.race.player.bib - 1) % 30) + 1}`;
+    text(this, GAME_WIDTH / 2 - 440, TARGET_Y - 145, lane, 15, '#0b2545').setOrigin(0.5);
   }
 
   private ensureVignette(): void {
@@ -256,19 +282,41 @@ export class RangeScene extends Phaser.Scene {
 
   private onKey(ev: KeyboardEvent): void {
     if (ev.repeat) return;
-    if (ev.code === 'Escape') {
-      this.paused = !this.paused;
-      this.pauseText.setVisible(this.paused);
-      this.input.setDefaultCursor(this.paused ? 'default' : 'none');
+    if (ev.code === 'Escape' || ev.code === 'KeyP') {
+      openPause(this, !!this.practice);
       return;
     }
-    if (this.paused && ev.code === 'KeyQ') this.scene.start('Menu');
     if (ev.code === 'KeyM') toggleMute();
+    if (this.practice && this.phase === 'done') {
+      if (ev.code === 'KeyT') this.nextPracticeRound(this.stance === 'prone' ? 'standing' : 'prone');
+      if (ev.code === 'Enter') this.nextPracticeRound(this.stance);
+    }
+  }
+
+  private onBlur(): void {
+    if (this.scene.isActive()) openPause(this, !!this.practice);
+  }
+
+  private onResume(): void {
+    this.input.setDefaultCursor('none');
   }
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
-    if (pointer.button !== 0 || this.paused) return;
+    if (pointer.button !== 0) return;
+    if (this.practice && this.phase === 'done') {
+      this.nextPracticeRound(this.stance);
+      return;
+    }
     this.fire();
+  }
+
+  private nextPracticeRound(stance: Stance): void {
+    if (!this.practice) return;
+    this.scene.restart({ practice: { ...this.practice, stance } } satisfies RangeSceneData);
+  }
+
+  private practiceSession(): PracticeSession {
+    return (this.registry.get('practiceSession') as PracticeSession | undefined) ?? { shots: 0, hits: 0 };
   }
 
   private fire(): void {
@@ -276,7 +324,7 @@ export class RangeScene extends Phaser.Scene {
     this.shots++;
     this.cooldownUntil = this.elapsed + 0.55;
     const drift = this.windDrift();
-    const impact = { x: this.aim.x + drift + gauss() * 1.3, y: this.aim.y + gauss() * 1.3 };
+    const impact = { x: this.aim.x + drift + gauss() * 1.8, y: this.aim.y + gauss() * 1.8 };
     sfx.shot();
     this.recoil.v -= this.feel.recoil * 7;
     this.cameras.main.shake(90, 0.003);
@@ -306,47 +354,64 @@ export class RangeScene extends Phaser.Scene {
   }
 
   private windDrift(): number {
-    return this.wind.speed * this.wind.dir * 5 * (1 + 0.25 * Math.sin(this.elapsed * 0.7));
+    return this.wind.speed * this.wind.dir * 6 * (1 + 0.3 * Math.sin(this.elapsed * 0.7));
   }
 
   private finishStage(): void {
     this.phase = 'done';
     const hitsCount = SHOTS - this.misses;
+    const plural = this.misses > 1 ? 's' : '';
+    let detail: string;
+    if (this.practice) {
+      const session = this.practiceSession();
+      session.shots += SHOTS;
+      session.hits += hitsCount;
+      this.registry.set('practiceSession', session);
+      recordPracticeBout(this.stance, hitsCount, SHOTS);
+      const other = this.stance === 'prone' ? 'standing' : 'prone';
+      detail = `${this.legTime.toFixed(1)} s · session ${session.hits}/${session.shots}\nClick or Enter: again · T: ${other} · Esc: menu`;
+    } else if (this.race.timePenalty) {
+      detail = `+${this.misses * PENALTY_SECONDS} s penalty`;
+    } else {
+      detail = `${this.misses} penalty loop${plural}`;
+    }
+    const headline = this.misses === 0 ? 'CLEAN!  5 / 5' : `${hitsCount} / 5`;
     this.bannerText
-      .setText(this.misses === 0 ? `CLEAN!  5 / 5` : `${hitsCount} / 5\n${this.misses} penalty loop${this.misses > 1 ? 's' : ''}`)
+      .setText(this.misses === 0 && !this.practice ? headline : `${headline}\n${detail}`)
+      .setFontSize(this.practice ? 30 : 40)
       .setColor(this.misses === 0 ? '#7CFC9A' : '#ffffff')
       .setAlpha(1)
       .setVisible(true);
     if (this.misses === 0) sfx.fanfare();
-    this.time.delayedCall(1700, () => this.leave());
+    if (this.practice) this.input.setDefaultCursor('default');
+    else this.time.delayedCall(1700, () => this.leave());
   }
 
   private leave(): void {
     this.legTime += EXIT_SECONDS;
     this.race.advance(EXIT_SECONDS);
-    const legIdx = this.race.legIndex;
     this.race.completeLeg(this.legTime, this.misses);
-    const standings = this.race.standingsAt(legIdx);
+    const standings = this.race.standingsAt(this.race.legIndex - 1);
     const me = standings.find((s) => s.competitor.isPlayer)!;
     const leader = standings[0];
-    const shooting = `Shooting ${this.leg.index + 1}: ${SHOTS - this.misses}/5`;
+    const penalty = this.race.timePenalty && this.misses ? ` (+${this.misses * PENALTY_SECONDS} s)` : '';
+    const shooting = `Shooting ${this.leg.index + 1}: ${SHOTS - this.misses}/5${penalty}`;
     const toast =
       me.rank === 1
-        ? `${shooting} · ${PLAYER_NAME} leads the race!`
+        ? `${shooting} · ${this.race.player.name} leads the race!`
         : `${shooting} · ${ordinal(me.rank)} ${formatGap(me.gap)} · Leader: ${leader.competitor.name} (${leader.competitor.nation})`;
     this.cameras.main.fadeOut(300, 11, 37, 69);
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Ski', { toast }));
   }
 
   update(_time: number, delta: number): void {
-    if (this.paused) return;
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
-    const sk = this.race.skier;
+    const sk = this.skier;
 
     if (this.phase !== 'done') {
       this.legTime += dt;
-      this.race.advance(dt);
+      if (!this.practice) this.race.advance(dt);
     }
     recoverAtRange(sk, dt);
 
@@ -360,13 +425,13 @@ export class RangeScene extends Phaser.Scene {
   }
 
   private updateSway(dt: number): void {
-    const sk = this.race.skier;
+    const sk = this.skier;
     const feel = this.feel;
     const t = this.elapsed;
     const hrF = Phaser.Math.Clamp((sk.hr - 60) / 110, 0.15, 1.3);
 
     const pointer = this.input.activePointer;
-    const k = 1 - Math.exp(-dt / 0.07);
+    const k = 1 - Math.exp(-dt / 0.1);
     this.aimBase.x += (pointer.worldX - this.aimBase.x) * k;
     this.aimBase.y += (pointer.worldY - this.aimBase.y) * k;
 
@@ -379,7 +444,7 @@ export class RangeScene extends Phaser.Scene {
     if (!wantsHold && this.holding) this.holding = false;
     if (this.holding) {
       this.holdTime += dt;
-      this.air -= dt / 5.5;
+      this.air -= dt / HOLD_SECONDS;
       if (this.air <= 0) {
         this.air = 0;
         this.holding = false;
@@ -389,7 +454,7 @@ export class RangeScene extends Phaser.Scene {
       this.holdTime = 0;
       this.air = Math.min(1, this.air + dt * 0.3);
     }
-    this.holdBlend += ((this.holding ? 1 : 0) - this.holdBlend) * (1 - Math.exp(-dt / 0.35));
+    this.holdBlend += ((this.holding ? 1 : 0) - this.holdBlend) * (1 - Math.exp(-dt / 0.5));
 
     const breathPeriod = (4.4 - 1.8 * hrF) * (gasping ? 0.5 : 1);
     if (!this.holding) this.breathPhase += (dt * Math.PI * 2) / breathPeriod;
@@ -397,12 +462,12 @@ export class RangeScene extends Phaser.Scene {
     const breathY = breathAmp * Math.sin(this.breathPhase);
     const breathX = breathAmp * 0.25 * Math.sin(this.breathPhase + 0.8);
 
-    const bodyAmp = feel.body * (0.55 + 0.6 * hrF) * (1 - 0.55 * this.holdBlend);
+    const bodyAmp = feel.body * (0.55 + 0.6 * hrF) * (1 - 0.45 * this.holdBlend);
     const bx = bodyAmp * (0.6 * Math.sin(1.7 * t + 0.4) + 0.4 * Math.sin(0.73 * t + 2.1) + 0.25 * Math.sin(3.1 * t));
     const by = bodyAmp * 0.75 * (0.55 * Math.sin(1.31 * t + 1.2) + 0.45 * Math.sin(0.57 * t) + 0.2 * Math.sin(2.7 * t + 0.5));
 
-    const strain = Math.max(0, this.holdTime - 3.2);
-    const fatigue = this.race.skier.energy < 30 ? (30 - this.race.skier.energy) / 30 : 0;
+    const strain = Math.max(0, this.holdTime - STRAIN_AFTER);
+    const fatigue = this.skier.energy < 30 ? (30 - this.skier.energy) / 30 : 0;
     const tremor = feel.body * (strain * 0.9 + fatigue * 0.25);
     const tx = tremor * (0.6 * Math.sin(23 * t) + 0.4 * Math.sin(31 * t + 1));
     const ty = tremor * (0.6 * Math.sin(19 * t + 2) + 0.4 * Math.sin(29 * t));
@@ -457,7 +522,7 @@ export class RangeScene extends Phaser.Scene {
 
   private drawWindFlag(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
     const t = this.elapsed;
-    const strength = Math.min(1, this.wind.speed / 2.5);
+    const strength = Math.min(1, this.wind.speed / 3.5);
     g.lineStyle(4, 0x666666, 1).lineBetween(x, y, x, y + 100);
     const len = 30 + strength * 40;
     const droop = (1 - strength) * 30;
@@ -480,11 +545,17 @@ export class RangeScene extends Phaser.Scene {
 
   private drawHud(): void {
     const g = this.hud.clear();
-    const sk = this.race.skier;
+    const sk = this.skier;
 
     g.fillStyle(0x0b2545, 0.9).fillRoundedRect(20, 16, 330, 106, 12);
-    this.clockText.setText(formatTime(this.race.playerElapsed));
-    this.rangeText.setText(`Range time ${this.legTime.toFixed(1)} s`);
+    if (this.practice) {
+      const session = this.practiceSession();
+      this.clockText.setText(`${this.legTime.toFixed(1)} s`);
+      this.rangeText.setText(session.shots ? `Session ${session.hits}/${session.shots} hits` : 'Practice round');
+    } else {
+      this.clockText.setText(formatTime(this.race.playerElapsed));
+      this.rangeText.setText(`Range time ${this.legTime.toFixed(1)} s`);
+    }
 
     const rx = GAME_WIDTH - 290;
     g.fillStyle(0x0b2545, 0.9).fillRoundedRect(rx, 16, 270, 112, 12);
@@ -498,7 +569,7 @@ export class RangeScene extends Phaser.Scene {
     this.breathText.setPosition(rx + 24, 66);
     const bx = rx + 90;
     g.fillStyle(0x23466e, 1).fillRoundedRect(bx, 66, 150, 14, 5);
-    const airColor = this.elapsed < this.gaspUntil ? 0xff6b6b : this.holding ? (this.holdTime > 3.2 ? 0xff922b : 0x74c0fc) : 0xa5d8ff;
+    const airColor = this.elapsed < this.gaspUntil ? 0xff6b6b : this.holding ? (this.holdTime > STRAIN_AFTER ? 0xff922b : 0x74c0fc) : 0xa5d8ff;
     g.fillStyle(airColor, 1).fillRoundedRect(bx, 66, Math.max(3, 150 * this.air), 14, 5);
     g.fillStyle(0xffffff, 0.6).fillRect(bx + 150 * 0.2, 66, 1.5, 14);
     const arrow = this.wind.speed < 0.2 ? '·' : this.wind.dir > 0 ? '→' : '←';
@@ -518,7 +589,7 @@ export class RangeScene extends Phaser.Scene {
     }
 
     this.drawAthlete(g, 20, GAME_HEIGHT - 190);
-    this.updateBoard(g);
+    if (!this.practice) this.updateBoard(g);
   }
 
   private drawAthlete(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
@@ -554,7 +625,7 @@ export class RangeScene extends Phaser.Scene {
       this.elapsed < this.gaspUntil
         ? 'Gasping for air!'
         : this.holding
-          ? this.holdTime > 3.2
+          ? this.holdTime > STRAIN_AFTER
             ? 'Shaking! Breathe!'
             : 'Holding breath'
           : 'Breathing';

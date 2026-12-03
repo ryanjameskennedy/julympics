@@ -6,7 +6,7 @@ export const PHYS = {
   dragTuck: 0.0021,
   minSpeed: 0.8,
   powerTau: 0.35,
-  pushImpulse: 430,
+  pushImpulse: 497,
   sprintPower: 1.15,
   sprintCadence: 0.85,
   sprintDrain: 2.6,
@@ -35,7 +35,7 @@ export function newSkier(energy = 100, hr = 95): SkierState {
 }
 
 export function cycleSeconds(grade: number, sprint: boolean): number {
-  const base = Math.min(1.36, Math.max(0.86, 1.1 - grade * 4));
+  const base = Math.min(1.56, Math.max(1, 1.27 - grade * 4.6));
   return sprint ? base * PHYS.sprintCadence : base;
 }
 
@@ -55,17 +55,19 @@ export interface PushJudgement {
 
 export type Side = 'L' | 'R';
 
+export const RHYTHM_WINDOWS = { perfect: 0.2, good: 0.32, ok: 0.46, offbeat: 0.75 };
+
 export function judgePush(totalPhase: number, side: Side, lastBeat: number): PushJudgement {
-  const halfPhase = totalPhase * 2;
-  const beat = Math.round(halfPhase);
-  const expected: Side = beat % 2 === 0 ? 'L' : 'R';
-  if (side !== expected) return { rating: 'wrong', quality: 0.15, beat: lastBeat };
-  if (beat === lastBeat) return { rating: 'double', quality: 0, beat };
-  const off = Math.abs(halfPhase - beat);
-  if (off <= 0.1) return { rating: 'perfect', quality: 1, beat };
-  if (off <= 0.2) return { rating: 'good', quality: 0.88, beat };
-  if (off <= 0.33) return { rating: 'ok', quality: 0.65, beat };
-  return { rating: 'offbeat', quality: 0.3, beat };
+  const half = totalPhase * 2;
+  const parity = side === 'L' ? 0 : 1;
+  const beat = Math.round((half - parity) / 2) * 2 + parity;
+  const off = Math.abs(half - beat);
+  if (beat <= lastBeat) return { rating: 'double', quality: 0, beat: lastBeat };
+  if (off > RHYTHM_WINDOWS.offbeat) return { rating: 'wrong', quality: 0, beat: lastBeat };
+  if (off <= RHYTHM_WINDOWS.perfect) return { rating: 'perfect', quality: 1, beat };
+  if (off <= RHYTHM_WINDOWS.good) return { rating: 'good', quality: 0.92, beat };
+  if (off <= RHYTHM_WINDOWS.ok) return { rating: 'ok', quality: 0.78, beat };
+  return { rating: 'offbeat', quality: 0.5, beat };
 }
 
 export function applyPush(st: SkierState, quality: number, sprint: boolean): void {

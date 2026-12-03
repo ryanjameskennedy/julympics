@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH, PLAYER_NAME } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { NATIONS } from '../data/nations';
 import { getRace, startRace, type Standing } from '../race/race';
-import { personalBest, recordRank, recordResult } from '../storage';
+import { addRecord, bestFor } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { drawSkier } from '../ui/skier';
@@ -34,9 +34,22 @@ export class ResultsScene extends Phaser.Scene {
     const race = getRace();
     const standings = race.finalStandings();
     const me = standings.find((s) => s.competitor.isPlayer)!;
-    const previousBest = personalBest(race.format.id, race.difficulty.id);
-    const newBest = recordResult(race.format.id, race.difficulty.id, me.time);
-    recordRank(race.format.id, race.difficulty.id, me.rank);
+    const playerName = race.player.name;
+    const previousBest = bestFor(race.format.id, race.difficulty.id);
+    const newBest = previousBest === null || me.time < previousBest.time;
+    addRecord({
+      date: new Date().toISOString(),
+      name: playerName,
+      format: race.format.id,
+      difficulty: race.difficulty.id,
+      rank: me.rank,
+      field: standings.length,
+      time: me.time,
+      misses: [...race.player.misses],
+      winner: standings[0].competitor.isPlayer ? playerName : standings[0].competitor.name,
+      winnerNation: standings[0].competitor.nation,
+      norwayBeaten: standings.every((s) => s.competitor.nation !== 'NOR' || s.rank > me.rank),
+    });
 
     addSky(this);
     const bg = this.add.graphics();
@@ -48,13 +61,13 @@ export class ResultsScene extends Phaser.Scene {
     text(this, 40, 54, race.format.name, 34, '#0b2545');
     text(this, 40, 96, `${race.difficulty.name} · Women`, 18, '#24558c');
 
-    this.drawPodium(standings);
-    this.drawTable(standings);
+    this.drawPodium(standings, playerName);
+    this.drawTable(standings, playerName);
 
     const leader = standings[0];
     const norwayAhead = standings.filter((s) => s.competitor.nation === 'NOR' && s.rank < me.rank).length;
     let verdict: string;
-    if (me.rank === 1) verdict = `GOLD FOR SWEDEN!\n${PLAYER_NAME} beats Norway!`;
+    if (me.rank === 1) verdict = `GOLD FOR SWEDEN!\n${playerName} beats Norway!`;
     else if (norwayAhead === 0) verdict = `${ordinal(me.rank)} place, ahead of\nevery Norwegian!`;
     else if (leader.competitor.nation === 'NOR')
       verdict = `Norway on top again.\n${leader.competitor.name} wins. Revenge next time!`;
@@ -66,14 +79,16 @@ export class ResultsScene extends Phaser.Scene {
     const pbLine = newBest
       ? previousBest === null
         ? 'First result recorded!'
-        : `New personal best! (was ${formatTime(previousBest)})`
-      : `Personal best ${formatTime(previousBest ?? me.time)}`;
-    text(this, 250, 548, `${formatTime(me.time)} · shooting ${shots - misses}/${shots}\n${pbLine}`, 18, '#24558c', {
+        : `New personal best! (was ${formatTime(previousBest.time)})`
+      : `Personal best ${formatTime(previousBest.time)}`;
+    const shootingLine = shots ? ` · shooting ${shots - misses}/${shots}` : '';
+    text(this, 250, 548, `${formatTime(me.time)}${shootingLine}\n${pbLine}`, 18, '#24558c', {
       align: 'center',
     }).setOrigin(0.5, 0);
 
-    button(this, 160, 650, 200, 52, 'Race again', () => this.again(), { primary: true, size: 22 });
-    button(this, 375, 650, 200, 52, 'Main menu', () => this.scene.start('Menu'), { size: 20 });
+    button(this, 92, 650, 150, 52, 'Race again', () => this.again(), { primary: true, size: 20 });
+    button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
+    button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
     this.input.keyboard?.once('keydown-ENTER', () => this.again());
 
     this.confettiGfx = this.add.graphics().setDepth(10);
@@ -97,11 +112,11 @@ export class ResultsScene extends Phaser.Scene {
 
   private again(): void {
     const race = getRace();
-    startRace(race.format.id, race.difficulty.id);
+    startRace(race.format.id, race.difficulty.id, race.player.name);
     this.scene.start('Ski');
   }
 
-  private drawPodium(standings: Standing[]): void {
+  private drawPodium(standings: Standing[], playerName: string): void {
     const g = this.add.graphics();
     const base = 420;
     const blocks: [number, number, number, string][] = [
@@ -118,11 +133,12 @@ export class ResultsScene extends Phaser.Scene {
       text(this, x, base - h / 2, label, 40, '#0b2545').setOrigin(0.5);
       drawSkier(g, x, base - h, 0, 0, 'stand', NATIONS[c.nation], 1.1);
       drawFlag(g, c.nation, x - 18, base - h - 132, 36, 24);
-      text(this, x, base - h - 150, c.isPlayer ? PLAYER_NAME : c.name.split(' ').slice(-1)[0], 17, c.isPlayer ? '#c99a00' : '#0b2545').setOrigin(0.5);
+      const who = c.isPlayer ? playerName.split(' ')[0] : c.name.split(' ').slice(-1)[0];
+      text(this, x, base - h - 150, who, 17, c.isPlayer ? '#c99a00' : '#0b2545').setOrigin(0.5);
     }
   }
 
-  private drawTable(standings: Standing[]): void {
+  private drawTable(standings: Standing[], playerName: string): void {
     const g = this.add.graphics();
     const x = 520;
     const top = 44;
@@ -140,9 +156,9 @@ export class ResultsScene extends Phaser.Scene {
       const color = c.isPlayer ? '#fecc02' : c.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
       text(this, x + 8, y, String(s.rank), 17, color);
       drawFlag(g, c.nation, x + 48, y + 2, 28, 18);
-      text(this, x + 90, y, `${c.isPlayer ? PLAYER_NAME : c.name}`, 17, color);
+      text(this, x + 90, y, c.isPlayer ? playerName : c.name, 17, color);
       text(this, x + 330, y + 2, c.nation, 14, '#9fb8d6');
-      text(this, x + 440, y, c.misses.join(' + '), 17, color);
+      text(this, x + 440, y, c.misses.length ? c.misses.join(' + ') : '–', 17, color);
       text(this, x + 600, y, formatTime(s.time), 17, color).setOrigin(1, 0);
       text(this, x + 720, y, formatGap(s.gap), 17, color).setOrigin(1, 0);
     });

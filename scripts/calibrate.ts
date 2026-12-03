@@ -60,8 +60,8 @@ const policies: Policy[] = [
   { name: 'perfect, sprint uphills', quality: 1, sprint: (g, e) => g > 0.04 && e > 30, tuck: tuckDown },
   { name: 'perfect, sprint steep e>50', quality: 1, sprint: (g, e) => g > 0.065 && e > 50, tuck: tuckDown },
   { name: 'perfect, sprint always', quality: 1, sprint: () => true, tuck: tuckDown },
-  { name: 'good (0.88) cruise', quality: 0.88, sprint: () => false, tuck: tuckDown },
-  { name: 'good, sprint uphills', quality: 0.88, sprint: (g, e) => g > 0.04 && e > 30, tuck: tuckDown },
+  { name: 'good (0.92) cruise', quality: 0.92, sprint: () => false, tuck: tuckDown },
+  { name: 'good, sprint uphills', quality: 0.92, sprint: (g, e) => g > 0.04 && e > 30, tuck: tuckDown },
   { name: 'sloppy (0.7) no tuck', quality: 0.7, sprint: () => false, tuck: () => false },
 ];
 

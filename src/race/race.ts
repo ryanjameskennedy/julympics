@@ -1,21 +1,26 @@
-import { PLAYER_NAME, PLAYER_NATION } from '../config';
+import { DEFAULT_PLAYER_NAME, PLAYER_NATION } from '../config';
 import { CPU_ATHLETES, type AthleteProfile } from '../data/athletes';
 import type { NationCode } from '../data/nations';
 import { LAP_LENGTH, PENALTY_LOOP_LENGTH } from './course';
 import { newSkier, type SkierState } from './physics';
 
 export type Stance = 'prone' | 'standing';
-export type FormatId = 'sprint' | 'mass';
+export type FormatId = 'sprint' | 'individual' | 'mass' | 'timetrial';
 export type DifficultyId = 'training' | 'worldcup' | 'olympics';
 export type LegKind = 'ski' | 'range' | 'penalty';
 
 export interface FormatDef {
   id: FormatId;
   name: string;
+  short: string;
   laps: number;
   stages: Stance[];
   startInterval: number;
+  penalty: 'loop' | 'time';
+  blurb: string;
 }
+
+export const PENALTY_SECONDS = 45;
 
 export interface DifficultyDef {
   id: DifficultyId;
@@ -26,13 +31,45 @@ export interface DifficultyDef {
 }
 
 export const FORMATS: Record<FormatId, FormatDef> = {
-  sprint: { id: 'sprint', name: '7.5 km Sprint', laps: 3, stages: ['prone', 'standing'], startInterval: 30 },
+  sprint: {
+    id: 'sprint',
+    name: '7.5 km Sprint',
+    short: 'Sprint',
+    laps: 3,
+    stages: ['prone', 'standing'],
+    startInterval: 30,
+    penalty: 'loop',
+    blurb: '3 laps · prone + standing · interval start · 150 m loop per miss',
+  },
+  individual: {
+    id: 'individual',
+    name: '12.5 km Short Individual',
+    short: 'Individual',
+    laps: 5,
+    stages: ['prone', 'standing', 'prone', 'standing'],
+    startInterval: 30,
+    penalty: 'time',
+    blurb: `5 laps · 4 shootings · interval start · +${PENALTY_SECONDS} s per miss`,
+  },
   mass: {
     id: 'mass',
     name: '12.5 km Mass Start',
+    short: 'Mass Start',
     laps: 5,
     stages: ['prone', 'prone', 'standing', 'standing'],
     startInterval: 0,
+    penalty: 'loop',
+    blurb: '5 laps · 4 shootings · everyone starts together · 150 m loop per miss',
+  },
+  timetrial: {
+    id: 'timetrial',
+    name: '2.5 km Time Trial',
+    short: 'Time Trial',
+    laps: 1,
+    stages: [],
+    startInterval: 30,
+    penalty: 'loop',
+    blurb: '1 lap, no shooting · pure skiing against the clock',
   },
 };
 
@@ -107,7 +144,12 @@ export function penaltyLoopSeconds(lapSeconds: number): number {
   return PENALTY_LOOP_LENGTH / (LAP_LENGTH / lapSeconds) + 1;
 }
 
-function planCpu(profile: AthleteProfile, legs: Leg[], difficulty: DifficultyDef): { legTimes: number[]; misses: number[] } {
+function planCpu(
+  profile: AthleteProfile,
+  format: FormatDef,
+  legs: Leg[],
+  difficulty: DifficultyDef,
+): { legTimes: number[]; misses: number[] } {
   const baseLap = BASE_LAP * (1 + (95 - profile.ski) * 0.006) * difficulty.lapFactor;
   const spread = 0.012 * (1.6 - profile.consistency);
   const legTimes: number[] = [];
@@ -124,6 +166,8 @@ function planCpu(profile: AthleteProfile, legs: Leg[], difficulty: DifficultyDef
       for (let shot = 0; shot < SHOTS_PER_STAGE; shot++) if (Math.random() > p) m++;
       misses.push(m);
       legTimes.push(profile.rangeTime + Math.abs(gauss()) * 2 + (standing ? 2 : 0));
+    } else if (format.penalty === 'time') {
+      legTimes.push(misses[leg.index] * PENALTY_SECONDS);
     } else {
       legTimes.push(misses[leg.index] * penaltyLoopSeconds(lastLap));
     }
@@ -141,7 +185,7 @@ export class Race {
   legIndex = 0;
   globalClock: number;
 
-  constructor(formatId: FormatId, difficultyId: DifficultyId) {
+  constructor(formatId: FormatId, difficultyId: DifficultyId, playerName: string) {
     this.format = FORMATS[formatId];
     this.difficulty = DIFFICULTIES[difficultyId];
     this.legs = buildLegs(this.format);
@@ -154,11 +198,11 @@ export class Race {
       isPlayer: false,
       bib: 0,
       startOffset: 0,
-      ...planCpu(profile, this.legs, this.difficulty),
+      ...planCpu(profile, this.format, this.legs, this.difficulty),
     }));
     this.player = {
       id: 'player',
-      name: PLAYER_NAME,
+      name: playerName,
       nation: PLAYER_NATION,
       isPlayer: true,
       bib: 0,
@@ -197,10 +241,14 @@ export class Race {
     this.player.legTimes.push(duration);
     if (misses !== undefined) this.player.misses.push(misses);
     this.legIndex++;
-    while (this.currentLeg?.kind === 'penalty' && this.player.misses[this.currentLeg.index] === 0) {
-      this.player.legTimes.push(0);
+    while (this.currentLeg?.kind === 'penalty' && (this.timePenalty || this.player.misses[this.currentLeg.index] === 0)) {
+      this.player.legTimes.push(this.timePenalty ? this.player.misses[this.currentLeg.index] * PENALTY_SECONDS : 0);
       this.legIndex++;
     }
+  }
+
+  get timePenalty(): boolean {
+    return this.format.penalty === 'time';
   }
 
   cumulative(c: Competitor, legIdx: number): number {
@@ -227,6 +275,7 @@ export class Race {
     if (elapsed < 0) return { started: false, finished: false, legIndex: 0, legFraction: 0 };
     let t = 0;
     for (let i = 0; i < c.legTimes.length; i++) {
+      if (this.timePenalty && this.legs[i].kind === 'penalty') continue;
       const d = c.legTimes[i];
       if (elapsed < t + d) return { started: true, finished: false, legIndex: i, legFraction: (elapsed - t) / d };
       t += d;
@@ -241,12 +290,12 @@ export class Race {
 
 let current: Race | null = null;
 
-export function startRace(formatId: FormatId, difficultyId: DifficultyId): Race {
-  current = new Race(formatId, difficultyId);
+export function startRace(formatId: FormatId, difficultyId: DifficultyId, playerName: string): Race {
+  current = new Race(formatId, difficultyId, playerName);
   return current;
 }
 
 export function getRace(): Race {
-  if (!current) current = new Race('sprint', 'worldcup');
+  if (!current) current = new Race('sprint', 'worldcup', DEFAULT_PLAYER_NAME);
   return current;
 }
