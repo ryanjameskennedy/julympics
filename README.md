@@ -43,10 +43,10 @@ It needs a fine-grained personal access token. Create one at GitHub → Settings
 - Pages: Read and write
 - Actions: Read and write
 
-Save it as the `RELEASE_TOKEN` repository secret. The command prompts for the token, so paste it when asked:
+Save it as the `JULYMPICS_RELEASE_TOKEN` repository secret. The command prompts for the token, so paste it when asked:
 
 ```bash
-gh secret set RELEASE_TOKEN --repo ryanjameskennedy/julympics
+gh secret set JULYMPICS_RELEASE_TOKEN --repo ryanjameskennedy/julympics
 ```
 
 To test the token without changing anything, run the workflow from the Actions tab with **check_only** ticked. To release early, run it with **check_only** unticked.

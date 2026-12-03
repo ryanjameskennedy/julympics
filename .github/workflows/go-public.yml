@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       check_only:
-        description: Only check that the RELEASE_TOKEN secret works, change nothing
+        description: Only check that the JULYMPICS_RELEASE_TOKEN secret works, change nothing
         type: boolean
         default: false
 
@@ -17,13 +17,13 @@ jobs:
   go-public:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      GH_TOKEN: ${{ secrets.JULYMPICS_RELEASE_TOKEN }}
       REPO: ${{ github.repository }}
     steps:
       - name: Check the token
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::The RELEASE_TOKEN repository secret is missing"
+            echo "::error::The JULYMPICS_RELEASE_TOKEN repository secret is missing"
             exit 1
           fi
           gh repo view "$REPO" --json name,visibility
