@@ -8,7 +8,7 @@ import { formatScore, type ResultSheet, type SheetRow } from '../events/sheet';
 import { biathlonSheet } from '../events/skiFlow';
 import { getRace } from '../race/race';
 import { CATEGORY_NAMES } from '../data/athletes';
-import { getSession, loadChampionship, recordEventRanks } from '../session';
+import { getSession, loadChampionship, recordEventResult } from '../session';
 import { addRecord, bestFor } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
@@ -52,6 +52,7 @@ export class ResultsScene extends Phaser.Scene {
     const better = (a: number, b: number) => (unit === 'points' ? a > b : a < b);
     const newBest = !me.dnf && (previousBest === null || better(me.score, previousBest.score));
     const winner = rows[0];
+    const norwayInField = rows.some((r) => r.nation === 'NOR');
     addRecord({
       date: new Date().toISOString(),
       name: me.name,
@@ -66,11 +67,11 @@ export class ResultsScene extends Phaser.Scene {
       misses: sheet.misses ?? [],
       winner: winner.name,
       winnerNation: winner.nation,
-      norwayBeaten: rows.every((r) => r.nation !== 'NOR' || r.rank > me.rank),
+      norwayBeaten: norwayInField && rows.every((r) => r.nation !== 'NOR' || r.rank > me.rank),
       championship: session.championship || undefined,
     });
     const championship = session.championship ? loadChampionship() : null;
-    if (championship) recordEventRanks(championship, sheet.event, rows);
+    if (championship) recordEventResult(championship, sheet.event, rows);
 
     addSky(this);
     const bg = this.add.graphics();
@@ -90,7 +91,7 @@ export class ResultsScene extends Phaser.Scene {
     let verdict: string;
     if (me.dnf) verdict = `${me.main} this time.\n${winner.name} (${winner.nation}) wins.`;
     else if (me.rank === 1) verdict = `GOLD FOR SWEDEN!\n${me.name} beats Norway!`;
-    else if (norwayAhead === 0) verdict = `${ordinal(me.rank)} place, ahead of\nevery Norwegian!`;
+    else if (norwayInField && norwayAhead === 0) verdict = `${ordinal(me.rank)} place, ahead of\nevery Norwegian!`;
     else if (winner.nation === 'NOR') verdict = `Norway on top again.\n${winner.name} wins. Revenge next time!`;
     else verdict = `${winner.name} (${winner.nation}) wins.\nYou were ${ordinal(me.rank)}.`;
     text(this, 250, 470, verdict, 24, me.rank === 1 && !me.dnf ? '#c99a00' : '#0b2545', { align: 'center' }).setOrigin(0.5, 0);
@@ -181,7 +182,8 @@ export class ResultsScene extends Phaser.Scene {
       const color = r.isPlayer ? '#fecc02' : r.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
       text(this, x + 8, y, r.dnf ? '–' : String(r.rank), 17, color);
       drawFlag(g, r.nation, x + 48, y + 2, 28, 18);
-      text(this, x + 90, y, r.name, 17, color);
+      const name = text(this, x + 90, y, r.name, 17, color);
+      if (name.width > 220) name.setScale(220 / name.width);
       text(this, x + 318, y + 2, r.nation, 14, '#9fb8d6');
       r.extra.forEach((value, k) => text(this, x + extraX[k], y, value, 17, color).setOrigin(1, 0));
       text(this, x + 640, y, r.main, 17, color).setOrigin(1, 0);

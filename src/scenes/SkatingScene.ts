@@ -97,8 +97,8 @@ export class SkatingScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name, this.session.category);
-    for (const e of this.field) if (e.profile) this.cpuTimes.set(e.id, cpuSkatingTime(form(e.profile, 'skating', this.session.difficulty)));
+    this.field = entrants(this.session.name, this.session.category, 'skating');
+    for (const e of this.field) if (e.profile) this.cpuTimes.set(e.id, cpuSkatingTime(form(e.profile, this.session.difficulty)));
     const cpus = this.field.filter((e) => !e.isPlayer);
     this.opponent = cpus[Math.floor(Math.random() * cpus.length)];
     this.pace = this.buildPace();

@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import { isMuted, toggleMute, unlockAudio } from '../audio/sfx';
-import { DEFAULT_PLAYER_NAME, FONT, GAME_HEIGHT, GAME_WIDTH, GREETING, SUBTITLE } from '../config';
+import { DEFAULT_PLAYER_NAME, FONT, GAME_HEIGHT, GAME_WIDTH, GREETING, PLAYER_NATION, SUBTITLE } from '../config';
 import { CATEGORY_NAMES, type Category } from '../data/athletes';
 import { NATIONS } from '../data/nations';
 import { EVENTS, JULYMPICS_ORDER, MENU_ORDER } from '../events/events';
 import { launchEvent } from '../events/launch';
 import { formatScore } from '../events/sheet';
 import { BIATHLON_FORMATS, DIFFICULTIES, FORMATS, type DifficultyId, type FormatId } from '../race/race';
-import { eventsDone, loadChampionship, newChampionship, nextEvent, overallStandings, setSession } from '../session';
+import { eventsDone, loadChampionship, medalTable, newChampionship, nextEvent, setSession } from '../session';
 import { bestFor, loadSettings, saveSettings, type MenuChoice } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, Snowfall } from '../ui/scenery';
@@ -247,13 +247,13 @@ export class MenuScene extends Phaser.Scene {
 
     if (this.choice === 'julympics') {
       const saved = this.savedChampionship();
-      this.blurbText.setText('Seven events in a row, World Cup points for every place · the Biathlon Sprint is the finale');
+      this.blurbText.setText('Seven events, one medal table: every medal counts for its nation · help Sweden finish on top');
       if (saved) {
-        const me = overallStandings(saved).find((s) => s.entrant.isPlayer)!;
+        const sweden = medalTable(saved).find((s) => s.nation === PLAYER_NATION)!;
         const done = eventsDone(saved);
         this.detailText.setText(
           done
-            ? `Saved: ${saved.name}, ${CATEGORY_NAMES[saved.category]}, ${DIFFICULTIES[saved.difficulty].name} · ${ordinal(me.rank)} after ${done} of ${JULYMPICS_ORDER.length} · next up: ${EVENTS[nextEvent(saved)!].short}`
+            ? `Saved: ${saved.name}, ${CATEGORY_NAMES[saved.category]}, ${DIFFICULTIES[saved.difficulty].name} · Sweden ${ordinal(sweden.rank)} after ${done} of ${JULYMPICS_ORDER.length} · next up: ${EVENTS[nextEvent(saved)!].short}`
             : `Saved: ${saved.name}, ${CATEGORY_NAMES[saved.category]}, ${DIFFICULTIES[saved.difficulty].name} · first up: ${EVENTS[nextEvent(saved)!].short}`,
         );
       } else {
@@ -351,8 +351,8 @@ export class MenuScene extends Phaser.Scene {
     if (this.choice === 'julympics') {
       return [
         [
-          'Seven events back to back against the same rivals. Every event pays World Cup points:',
-          '100 for a win, then 80, 60, 50, 45, 40, 36, 32, 29, 26… The most points after the Biathlon Sprint wins the Julympics.',
+          'Seven events back to back, each against the best in that sport. Every medal counts for its nation,',
+          'yours included for Sweden. The nation on top of the medal table after the Biathlon Sprint wins the Julympics.',
           '',
           ...JULYMPICS_ORDER.map((e, i) => `${i + 1}.  ${EVENTS[e].name}: ${EVENTS[e].controls[0]}`),
           '',

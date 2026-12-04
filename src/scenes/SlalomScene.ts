@@ -94,14 +94,14 @@ export class SlalomScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name, this.session.category);
+    this.field = entrants(this.session.name, this.session.category, 'slalom');
     this.course = buildCourse(this.state.seed + this.run * 7919);
     this.reference = simulateRun(this.course, 1).time;
     for (const e of this.field) {
       if (!e.profile) continue;
       const runs = (this.state.cpu[e.id] ??= []);
       const previous = runs[this.run - 2];
-      runs[this.run - 1] = this.run > 1 && previous === null ? null : cpuRunTime(this.reference, form(e.profile, 'slalom', this.session.difficulty));
+      runs[this.run - 1] = this.run > 1 && previous === null ? null : cpuRunTime(this.reference, form(e.profile, this.session.difficulty));
     }
 
     this.world = this.add.graphics();

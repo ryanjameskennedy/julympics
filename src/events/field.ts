@@ -1,5 +1,5 @@
 import { PLAYER_NATION } from '../config';
-import { fieldFor, type AthleteProfile, type Category, type SkillEvent } from '../data/athletes';
+import { fieldFor, type Athlete, type Category, type SkillEvent } from '../data/athletes';
 import type { NationCode } from '../data/nations';
 import type { DifficultyId } from '../race/race';
 import { gauss } from '../util/random';
@@ -11,16 +11,16 @@ export interface Entrant {
   name: string;
   nation: NationCode;
   isPlayer: boolean;
-  profile: AthleteProfile | null;
+  profile: Athlete | null;
 }
 
-export function entrants(playerName: string, category: Category): Entrant[] {
-  const cpus: Entrant[] = fieldFor(category).map((p) => ({ id: p.id, name: p.name, nation: p.nation, isPlayer: false, profile: p }));
+export function entrants(playerName: string, category: Category, event: SkillEvent): Entrant[] {
+  const cpus: Entrant[] = fieldFor(category, event).map((p) => ({ id: p.id, name: p.name, nation: p.nation, isPlayer: false, profile: p }));
   return [...cpus, { id: PLAYER_ID, name: playerName, nation: PLAYER_NATION, isPlayer: true, profile: null }];
 }
 
 const SKILL_OFFSET: Record<DifficultyId, number> = { training: -3, worldcup: 0, olympics: 1.5 };
 
-export function form(profile: AthleteProfile, event: SkillEvent, difficulty: DifficultyId): number {
-  return profile.skills[event] + SKILL_OFFSET[difficulty] + gauss() * 2 * (1.6 - profile.consistency);
+export function form(athlete: Athlete, difficulty: DifficultyId): number {
+  return athlete.skill + SKILL_OFFSET[difficulty] + gauss() * 2 * (1.6 - athlete.consistency);
 }

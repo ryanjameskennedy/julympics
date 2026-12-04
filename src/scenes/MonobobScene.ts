@@ -144,13 +144,13 @@ export class MonobobScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name, this.session.category);
+    this.field = entrants(this.session.name, this.session.category, 'monobob');
     const ref = reference();
     const runTarget = ref.time + 0.5;
     const starts: number[] = [];
     for (const e of this.field) {
       if (!e.profile) continue;
-      const perf = form(e.profile, 'monobob', this.session.difficulty);
+      const perf = form(e.profile, this.session.difficulty);
       (this.state.cpu[e.id] ??= [])[this.run - 1] = cpuRunTime(runTarget, perf);
       starts.push(cpuStartTime(ref.start + 0.05, perf));
     }

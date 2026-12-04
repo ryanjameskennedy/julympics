@@ -126,10 +126,12 @@ export class RecordsScene extends Phaser.Scene {
     const titles = list.filter((c) => c.rank === 1);
     const best = list.reduce((a, b) => (b.rank < a.rank ? b : a));
     const last = list[list.length - 1];
+    const medals = list.reduce((a, c) => a + (c.medals ?? [0, 0, 0]).reduce((m, n) => m + n, 0), 0);
     const lines = [
-      `Titles: ${titles.length} of ${list.length}${titles.length ? ` · last ${when(titles[titles.length - 1].date).split(' ').slice(0, 2).join(' ')}` : ''}`,
-      `Best finish: ${ordinal(best.rank)} (${DIFFICULTIES[best.difficulty].name}, ${best.points} pts)`,
-      `Latest: ${ordinal(last.rank)} · won by ${last.winner}`,
+      `Titles for Sweden: ${titles.length} of ${list.length}${titles.length ? ` · last ${when(titles[titles.length - 1].date).split(' ').slice(0, 2).join(' ')}` : ''}`,
+      `Best finish: Sweden ${ordinal(best.rank)} (${DIFFICULTIES[best.difficulty].name})`,
+      `Latest: Sweden ${ordinal(last.rank)} · champions ${last.winner}`,
+      `Your Julympics medals: ${medals}`,
     ];
     text(this, x, y + 28, lines.join('\n'), 15, '#e6eef7', { lineSpacing: 7, fontStyle: 'normal' });
   }

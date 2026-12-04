@@ -82,10 +82,10 @@ export class CurlingScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name, this.session.category);
+    this.field = entrants(this.session.name, this.session.category, 'curling');
     for (const e of this.field) {
       if (!e.profile) continue;
-      const perf = form(e.profile, 'curling', this.session.difficulty);
+      const perf = form(e.profile, this.session.difficulty);
       this.cpuScores.set(e.id, TASKS.map(() => cpuStoneScore(perf)));
     }
 
@@ -276,7 +276,7 @@ export class CurlingScene extends EventScene {
   private curlers(): string {
     return this.field
       .filter((e) => e.profile)
-      .sort((a, b) => b.profile!.skills.curling - a.profile!.skills.curling)
+      .sort((a, b) => b.profile!.skill - a.profile!.skill)
       .slice(0, 2)
       .map((e) => shortName(e.name))
       .join(' and ');

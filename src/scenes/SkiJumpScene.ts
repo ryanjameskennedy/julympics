@@ -99,11 +99,11 @@ export class SkiJumpScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name, this.session.category);
+    this.field = entrants(this.session.name, this.session.category, 'skijump');
     if (this.round === 1) {
       for (const e of this.field) {
         if (!e.profile) continue;
-        this.state.cpu[e.id] = [0, 1].map(() => cpuJump(form(e.profile!, 'skijump', this.session.difficulty)));
+        this.state.cpu[e.id] = [0, 1].map(() => cpuJump(form(e.profile!, this.session.difficulty)));
       }
     }
     this.toBeat = this.distanceToLead();

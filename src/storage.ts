@@ -121,8 +121,7 @@ export interface ChampionshipRecord {
   difficulty: DifficultyId;
   category?: Category;
   rank: number;
-  points: number;
-  field: number;
+  medals?: [gold: number, silver: number, bronze: number];
   winner: string;
   winnerNation: NationCode;
 }

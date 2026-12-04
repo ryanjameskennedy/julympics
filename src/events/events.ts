@@ -121,9 +121,3 @@ export const EVENTS: Record<EventId, EventDef> = {
 export const MENU_ORDER: EventId[] = ['biathlon', 'skijump', 'slalom', 'skating', 'curling', 'monobob', 'xc'];
 
 export const JULYMPICS_ORDER: EventId[] = ['skijump', 'skating', 'slalom', 'curling', 'monobob', 'xc', 'biathlon'];
-
-const CHAMPIONSHIP_POINTS = [100, 80, 60, 50, 45, 40, 36, 32, 29, 26, 24, 22, 20, 18, 16, 15, 14];
-
-export function championshipPoints(rank: number): number {
-  return CHAMPIONSHIP_POINTS[rank - 1] ?? 12;
-}

@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { GAME_HEIGHT, GAME_WIDTH, PLAYER_NATION } from '../config';
 import { CATEGORY_NAMES } from '../data/athletes';
+import { NATIONS } from '../data/nations';
 import { DIFFICULTIES } from '../race/race';
 import { EVENTS, JULYMPICS_ORDER } from '../events/events';
 import { launchEvent } from '../events/launch';
@@ -9,16 +10,22 @@ import {
   clearChampionship,
   eventsDone,
   loadChampionship,
+  medalTable,
+  medalWords,
   nextEvent,
-  overallStandings,
+  playerMedals,
   setSession,
   type Championship,
+  type NationStanding,
 } from '../session';
 import { addChampionship } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { button, text } from '../ui/widgets';
 import { ordinal } from '../util/format';
+
+const MEDAL_COLORS = [0xfecc02, 0xd5dbe3, 0xe0a96d];
+const MEDAL_TEXT = ['#fecc02', '#d5dbe3', '#e0a96d'];
 
 export class StandingsScene extends Phaser.Scene {
   private confetti: { x: number; y: number; vy: number; vx: number; color: number; rot: number }[] = [];
@@ -46,37 +53,31 @@ export class StandingsScene extends Phaser.Scene {
 
     const done = eventsDone(c);
     const next = nextEvent(c);
-    const standings = overallStandings(c);
-    const me = standings.find((s) => s.entrant.isPlayer)!;
-    const leader = standings[0];
+    const table = medalTable(c);
+    const sweden = table.find((s) => s.nation === PLAYER_NATION)!;
+    const leader = NATIONS[table[0].nation].name;
+    const mine = playerMedals(c);
     const finished = next === null;
 
-    text(this, 70, 36, finished ? 'JULYMPICS · FINAL STANDINGS' : 'JULYMPICS STANDINGS', 28, '#ffffff');
+    text(this, 70, 36, finished ? 'JULYMPICS · FINAL MEDAL TABLE' : 'JULYMPICS MEDAL TABLE', 28, '#ffffff');
     text(
       this,
       70,
       72,
-      `${finished ? 'All seven events done' : `After ${done} of ${JULYMPICS_ORDER.length} events`} · ${CATEGORY_NAMES[c.category]} · ${DIFFICULTIES[c.difficulty].name} · points: 100, 80, 60, 50, 45, 40…`,
+      `${finished ? 'All seven events done' : `After ${done} of ${JULYMPICS_ORDER.length} events`} · ${CATEGORY_NAMES[c.category]} · ${DIFFICULTIES[c.difficulty].name} · every medal counts for its nation · ringed medals are yours`,
       16,
       '#9fb8d6',
     );
 
-    this.drawTable(c, standings);
+    this.drawTable(c, table);
 
-    const gap = leader.points - me.points;
+    const top = sweden.rank === 1;
     let message: string;
-    if (finished) {
-      message =
-        me.rank === 1
-          ? `${me.entrant.name} is the Julympics champion!`
-          : `${ordinal(me.rank)} overall. ${leader.entrant.name} (${leader.entrant.nation}) takes the title.`;
-    } else if (me.rank === 1) {
-      const second = standings[1];
-      message = `You lead the Julympics by ${me.points - second.points} points!`;
-    } else {
-      message = `${ordinal(me.rank)} overall, ${gap} points behind ${leader.entrant.name}.`;
-    }
-    text(this, 70, 650, message, 20, me.rank === 1 ? '#fecc02' : '#ffffff').setOrigin(0, 0.5);
+    if (finished) message = top ? 'Julympics champions: Sweden!' : `Sweden ${ordinal(sweden.rank)}. Julympics champions: ${leader}.`;
+    else message = top ? 'Top of the medal table: Sweden!' : `Sweden ${ordinal(sweden.rank)} in the medal table, behind ${leader}.`;
+    text(this, 70, 636, message, 20, top ? '#fecc02' : '#ffffff').setOrigin(0, 0.5);
+    const yours = mine.some((n) => n > 0) ? `Your medals: ${medalWords(mine)}` : `No medals for you ${finished ? 'this time' : 'yet'}`;
+    text(this, 70, 666, yours, 16, '#9fb8d6', { fontStyle: 'normal' }).setOrigin(0, 0.5);
 
     if (finished) {
       addChampionship({
@@ -84,17 +85,16 @@ export class StandingsScene extends Phaser.Scene {
         name: c.name,
         difficulty: c.difficulty,
         category: c.category,
-        rank: me.rank,
-        points: me.points,
-        field: standings.length,
-        winner: leader.entrant.name,
-        winnerNation: leader.entrant.nation,
+        rank: sweden.rank,
+        medals: mine,
+        winner: leader,
+        winnerNation: table[0].nation,
       });
       clearChampionship();
       button(this, 960, 650, 160, 50, 'Records', () => this.scene.start('Records'), { size: 19 });
       button(this, 1135, 650, 170, 50, 'Main menu', () => this.scene.start('Menu'), { primary: true, size: 19 });
       this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('Menu'));
-      if (me.rank <= 3) this.celebrate(me.rank);
+      if (sweden.rank <= 3 && sweden.medals.some((n) => n > 0)) this.celebrate(sweden.rank);
     } else {
       const go = () => {
         setSession({ name: c.name, difficulty: c.difficulty, category: c.category, championship: true });
@@ -107,36 +107,40 @@ export class StandingsScene extends Phaser.Scene {
     this.children.bringToTop(this.confettiGfx);
   }
 
-  private drawTable(c: Championship, standings: ReturnType<typeof overallStandings>): void {
+  private drawTable(c: Championship, table: NationStanding[]): void {
     const g = this.add.graphics();
     const x = 70;
-    const top = 104;
-    const rowH = Math.min(30, 500 / standings.length);
-    const colX = (i: number) => x + 470 + i * 88;
+    const top = 108;
+    const rowH = Math.min(34, 480 / table.length);
+    const colX = (i: number) => x + 380 + i * 82;
+    const countX = [x + 960, x + 1015, x + 1070];
     text(this, x + 6, top, 'Rk', 13, '#9fb8d6');
-    text(this, x + 86, top, 'Athlete', 13, '#9fb8d6');
+    text(this, x + 86, top, 'Nation', 13, '#9fb8d6');
     JULYMPICS_ORDER.forEach((e, i) => {
-      const done = !!c.ranks[e];
-      text(this, colX(i), top, EVENTS[e].code, 13, done ? '#fecc02' : '#5d7a9c').setOrigin(0.5, 0);
+      text(this, colX(i), top, EVENTS[e].code, 13, c.results[e] ? '#fecc02' : '#5d7a9c').setOrigin(0.5, 0);
     });
+    ['G', 'S', 'B'].forEach((label, i) => text(this, countX[i], top, label, 13, MEDAL_TEXT[i]).setOrigin(0.5, 0));
     text(this, x + 1120, top, 'Total', 13, '#9fb8d6').setOrigin(1, 0);
-    standings.forEach((s, i) => {
-      const y = top + 22 + i * rowH;
-      const e = s.entrant;
-      if (e.isPlayer) g.fillStyle(0xfecc02, 0.25).fillRoundedRect(x - 4, y - 3, 1136, rowH - 2, 6);
-      else if (i % 2) g.fillStyle(0xffffff, 0.04).fillRect(x - 4, y - 3, 1136, rowH - 2);
-      const color = e.isPlayer ? '#fecc02' : e.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
+    table.forEach((s, i) => {
+      const y = top + 24 + i * rowH;
+      const mid = y + 9;
+      const home = s.nation === PLAYER_NATION;
+      if (home) g.fillStyle(0xfecc02, 0.25).fillRoundedRect(x - 4, y - 4, 1136, rowH - 2, 6);
+      else if (i % 2) g.fillStyle(0xffffff, 0.04).fillRect(x - 4, y - 4, 1136, rowH - 2);
+      const color = home ? '#fecc02' : s.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
       text(this, x + 6, y, String(s.rank), 16, color);
-      drawFlag(g, e.nation, x + 44, y + 2, 26, 17);
-      text(this, x + 86, y, e.name, 16, color);
-      JULYMPICS_ORDER.forEach((ev, k) => {
-        const result = s.perEvent[ev];
-        if (!result) return;
-        const label = String(result.points);
-        const medal = result.rank === 1 ? '#fecc02' : result.rank === 2 ? '#d5dbe3' : result.rank === 3 ? '#e0a96d' : color;
-        text(this, colX(k), y, label, 16, medal, { fontStyle: result.rank <= 3 ? 'bold' : 'normal' }).setOrigin(0.5, 0);
+      drawFlag(g, s.nation, x + 44, y + 1, 26, 17);
+      text(this, x + 86, y, NATIONS[s.nation].name, 16, color);
+      JULYMPICS_ORDER.forEach((event, k) => {
+        const medals = [...(s.perEvent[event] ?? [])].sort((a, b) => a.rank - b.rank);
+        medals.forEach((m, j) => {
+          const mx = colX(k) + (j - (medals.length - 1) / 2) * 18;
+          g.fillStyle(MEDAL_COLORS[m.rank - 1], 1).fillCircle(mx, mid, 7);
+          if (m.isPlayer) g.lineStyle(2, 0xffffff, 1).strokeCircle(mx, mid, 9);
+        });
       });
-      text(this, x + 1120, y, String(s.points), 17, color).setOrigin(1, 0);
+      s.medals.forEach((n, k) => text(this, countX[k], y, String(n), 16, n ? MEDAL_TEXT[k] : '#5d7a9c').setOrigin(0.5, 0));
+      text(this, x + 1120, y, String(s.medals[0] + s.medals[1] + s.medals[2]), 17, color).setOrigin(1, 0);
     });
   }
 

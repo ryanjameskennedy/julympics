@@ -1,5 +1,5 @@
 import { DEFAULT_PLAYER_NAME, PLAYER_NATION } from '../config';
-import { athleteById, fieldFor, type AthleteProfile, type Category } from '../data/athletes';
+import { athleteById, fieldFor, type Athlete, type Category, type Rifle } from '../data/athletes';
 import type { NationCode } from '../data/nations';
 import { gauss, shuffle } from '../util/random';
 import { LAP_COURSE, PENALTY_LOOP_LENGTH, SPRINT_COURSE, type Course } from './course';
@@ -174,15 +174,17 @@ export function penaltyLoopSeconds(lapSeconds: number, course: Course): number {
   return PENALTY_LOOP_LENGTH / (course.length / lapSeconds) + 1;
 }
 
+const NO_RIFLE: Rifle = { prone: 0.6, standing: 0.5, rangeTime: 40 };
+
 function planCpu(
-  profile: AthleteProfile,
+  profile: Athlete,
   format: FormatDef,
   legs: Leg[],
   difficulty: DifficultyDef,
 ): { legTimes: number[]; misses: number[] } {
   const courseScale = referenceLapSeconds(format.course) / referenceLapSeconds(LAP_COURSE);
-  const ski = format.xc ? profile.skills.xc : profile.ski;
-  const baseLap = BASE_LAP * courseScale * (1 + (95 - ski) * 0.006) * difficulty.lapFactor;
+  const baseLap = BASE_LAP * courseScale * (1 + (95 - profile.skill) * 0.006) * difficulty.lapFactor;
+  const rifle = profile.rifle ?? NO_RIFLE;
   const spread = 0.012 * (1.6 - profile.consistency);
   const legTimes: number[] = [];
   const misses: number[] = [];
@@ -193,11 +195,11 @@ function planCpu(
       legTimes.push(lastLap);
     } else if (leg.kind === 'range') {
       const standing = leg.stance === 'standing';
-      const p = Math.min(0.99, Math.max(0.5, (standing ? profile.standing : profile.prone) + difficulty.accuracy));
+      const p = Math.min(0.99, Math.max(0.5, (standing ? rifle.standing : rifle.prone) + difficulty.accuracy));
       let m = 0;
       for (let shot = 0; shot < SHOTS_PER_STAGE; shot++) if (Math.random() > p) m++;
       misses.push(m);
-      legTimes.push(profile.rangeTime + Math.abs(gauss()) * 2 + (standing ? 2 : 0));
+      legTimes.push(rifle.rangeTime + Math.abs(gauss()) * 2 + (standing ? 2 : 0));
     } else if (format.penalty === 'time') {
       legTimes.push(misses[leg.index] * PENALTY_SECONDS);
     } else {
@@ -231,7 +233,7 @@ export class Race {
     this.legs = buildLegs(this.format);
     this.skier = newSkier();
 
-    const pool = opts.entrants ? opts.entrants.map(athleteById) : fieldFor(this.category);
+    const pool = opts.entrants ? opts.entrants.map(athleteById) : fieldFor(this.category, this.format.xc ? 'xc' : 'biathlon');
     const cpus: Competitor[] = pool.map((profile) => ({
       id: profile.id,
       name: profile.name,
