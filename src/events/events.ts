@@ -53,8 +53,8 @@ export const EVENTS: Record<EventId, EventDef> = {
     blurb: '500 m in pairs, one race flat out · beware the false start',
     controls: [
       'Wait for the gun, then alternate A and D (or ← and →) in time with the marker',
-      'In the curves hold SPACE to lean in and keep the needle in the green zone',
-      'Too little lean and you drift wide; too much and you slip',
+      'Hold SPACE through each curve to lean in, and let go on the straights',
+      'Lean in late and you drift wide; leaning on a straight slows you down',
       'One false start is a warning, a second one disqualifies you',
     ],
   },

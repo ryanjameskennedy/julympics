@@ -76,7 +76,8 @@ export class InterimScene extends Phaser.Scene {
       this.cameras.main.once('camerafadeoutcomplete', () => data.next(this.scene));
     };
     button(this, 950, 646, 220, 52, data.button, go, { primary: true, size: 20 });
-    this.input.keyboard?.on('keydown-ENTER', go);
-    this.input.keyboard?.on('keydown-SPACE', go);
+    const key = (ev: KeyboardEvent) => !ev.repeat && go();
+    this.input.keyboard?.on('keydown-ENTER', key);
+    this.input.keyboard?.on('keydown-SPACE', key);
   }
 }

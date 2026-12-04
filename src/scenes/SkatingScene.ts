@@ -5,9 +5,12 @@ import { NATIONS } from '../data/nations';
 import { entrants, form, type Entrant } from '../events/field';
 import { hundredthsGap, rankScored, type ResultSheet } from '../events/sheet';
 import {
+  LAP_SEGMENTS,
   RACE_LENGTH,
   applyStroke,
   cpuSkatingTime,
+  curveAhead,
+  lapPosition,
   leanState,
   newSkater,
   requiredLean,
@@ -134,8 +137,7 @@ export class SkatingScene extends EventScene {
       const before = phase;
       phase += dt / strokeCycle(st.v);
       if (phase >= 0 && Math.floor(before * 2) !== Math.floor(phase * 2)) applyStroke(st, 1);
-      const seg = segmentAt(st.s);
-      stepSkater(st, seg.radius > 0 && st.lean < requiredLean(st.v, seg.radius), dt);
+      stepSkater(st, curveAhead(st.s) !== null, dt);
       t += dt;
       if (Math.floor(t / 0.05) >= out.length) out.push(st.s);
     }
@@ -237,10 +239,9 @@ export class SkatingScene extends EventScene {
       this.showToast(`100 m: ${this.split100.toFixed(2)} · ${shortName(this.opponent.name)} ${(10 + (ref - 37) * 0.27).toFixed(2)}`, 2.5);
     }
     const lean = leanState(st);
-    if (lean === 'wide') this.showTip('Drifting wide: hold SPACE to lean in', 1.2);
-    else if (lean === 'slip') this.showTip('Too much lean: let go of SPACE', 1.2);
-    else if (lean === 'upright') this.showTip('Straight: stand up, release SPACE', 1.2);
-    else if (segmentAt(st.s + 12).radius && !segmentAt(st.s).radius) this.showTip('Curve ahead: get ready to lean with SPACE', 1.2);
+    if (lean === 'wide') this.showTip('Drifting wide: hold SPACE through the curve', 1.2);
+    else if (lean === 'upright') this.showTip('Straight: let go of SPACE', 1.2);
+    else if (segmentAt(st.s + 22).radius && !segmentAt(st.s).radius) this.showTip('Curve ahead: hold SPACE through it', 1.2);
     if (st.s >= RACE_LENGTH) {
       const over = (st.s - RACE_LENGTH) / Math.max(1, st.v);
       this.finishTime = this.raceTime - over;
@@ -380,31 +381,34 @@ export class SkatingScene extends EventScene {
     const mw = 340;
     const mh = 80;
     this.panel(g, mx - 12, my - 6, mw + 24, mh + 12, 0.75);
-    g.lineStyle(10, 0x9fb8d6, 0.6).strokeRoundedRect(mx + 4, my + 4, mw - 8, mh - 8, 34);
-    const ovalPoint = (s: number) => {
-      const lap = 400;
-      const u = (((s + 300) % lap) + lap) % lap / lap;
-      const perimeter = u;
-      const cx = mx + mw / 2;
-      const cy = my + mh / 2;
-      const half = (mw - 8 - 68) / 2;
-      const r = 34;
-      const total = 2 * (2 * half) + 2 * Math.PI * r;
-      let d = perimeter * total;
-      const segs: [number, (t: number) => [number, number]][] = [
-        [2 * half, (t) => [cx - half + t, cy + r]],
-        [Math.PI * r, (t) => [cx + half + Math.sin(t / r) * r, cy + Math.cos(t / r) * r]],
-        [2 * half, (t) => [cx + half - t, cy - r]],
-        [Math.PI * r, (t) => [cx - half - Math.sin(t / r) * r, cy - Math.cos(t / r) * r]],
-      ];
-      for (const [len, fn] of segs) {
-        if (d <= len) return fn(d);
-        d -= len;
-      }
-      return segs[0][1](0);
+    const r = 34;
+    const cx = mx + mw / 2;
+    const cy = my + mh / 2;
+    const half = mw / 2 - 4 - r;
+    const bend = (right: boolean) => {
+      g.beginPath();
+      if (right) g.arc(cx + half, cy, r, -Math.PI / 2, Math.PI / 2);
+      else g.arc(cx - half, cy, r, Math.PI / 2, Math.PI * 1.5);
+      g.strokePath();
     };
-    const [px, py] = ovalPoint(st.s);
-    const [ox, oy] = ovalPoint(oppS);
+    g.lineStyle(10, 0x9fb8d6, 0.6);
+    g.lineBetween(cx - half, cy - r, cx + half, cy - r).lineBetween(cx - half, cy + r, cx + half, cy + r);
+    bend(true);
+    bend(false);
+    const curve = curveAhead(st.s);
+    if (curve && this.phase === 'racing') {
+      g.lineStyle(10, 0xfecc02, 0.85);
+      bend(curve === LAP_SEGMENTS[0]);
+    }
+    const mapPoint = (s: number): [number, number] => {
+      const { index, fraction: f } = lapPosition(s);
+      if (index === 0) return [cx + half + r * Math.cos(Math.PI / 2 - f * Math.PI), cy + r * Math.sin(Math.PI / 2 - f * Math.PI)];
+      if (index === 1) return [cx + half - f * 2 * half, cy - r];
+      if (index === 2) return [cx - half + r * Math.cos(-Math.PI / 2 - f * Math.PI), cy + r * Math.sin(-Math.PI / 2 - f * Math.PI)];
+      return [cx - half + f * 2 * half, cy + r];
+    };
+    const [px, py] = mapPoint(st.s);
+    const [ox, oy] = mapPoint(oppS);
     g.fillStyle(NATIONS[this.opponent.nation].suit, 1).fillCircle(ox, oy, 6);
     g.lineStyle(1.5, 0xffffff, 1).strokeCircle(ox, oy, 6);
     g.fillStyle(0xfecc02, 1).fillCircle(px, py, 7);
@@ -420,16 +424,16 @@ export class SkatingScene extends EventScene {
     const px2 = (deg: number) => lx + (clamp(deg, 0, 60) / 60) * lw;
     g.fillStyle(0x23466e, 1).fillRoundedRect(lx, ly, lw, 16, 6);
     if (seg.radius) {
-      g.fillStyle(0x8a6d1a, 1).fillRect(px2(need - 12), ly, px2(need + 14) - px2(need - 12), 16);
-      g.fillStyle(0x2b8a3e, 1).fillRect(px2(need - 7), ly, px2(need + 9) - px2(need - 7), 16);
+      g.fillStyle(0x8a6d1a, 1).fillRect(px2(need - 14), ly, px2(need - 8) - px2(need - 14), 16);
+      g.fillStyle(0x2b8a3e, 1).fillRect(px2(need - 8), ly, px2(need + 12) - px2(need - 8), 16);
     } else {
       g.fillStyle(0x2b8a3e, 1).fillRect(px2(0), ly, px2(10) - px2(0), 16);
     }
     g.fillStyle(0xffffff, 1).fillRect(px2(st.lean) - 2, ly - 5, 5, 26);
     this.leanText
-      .setText(seg.radius ? 'CURVE · hold SPACE to lean' : 'STRAIGHT · stay upright')
+      .setText(seg.radius ? 'CURVE · hold SPACE' : curveAhead(st.s) ? 'CURVE AHEAD · hold SPACE' : 'STRAIGHT · let go of SPACE')
       .setPosition(lx + lw / 2, ly - 14)
-      .setColor(seg.radius ? '#fecc02' : '#c9d9ea');
+      .setColor(curveAhead(st.s) ? '#fecc02' : '#c9d9ea');
 
     const active = this.phase === 'racing';
     const alpha = active ? 1 : 0.4;

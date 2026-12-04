@@ -50,6 +50,10 @@ interface SkiJumpData {
 
 const DEG = Math.PI / 180;
 const SLOWMO_ZONE = 14;
+const CAMERA_FOLLOW = 7.7;
+const CAMERA_ZOOM = 3.1;
+const POSE_TAU = 0.08;
+const TIP_Y = 585;
 
 export class SkiJumpScene extends EventScene {
   private round = 1;
@@ -58,6 +62,7 @@ export class SkiJumpScene extends EventScene {
   private phase: Phase = 'gate';
   private inrun = { s: 0, v: 0 };
   private flight: Flight | null = null;
+  private peakHeight = 0;
   private pressedAt: number | null = null;
   private quality = 0;
   private wind = 0;
@@ -68,6 +73,7 @@ export class SkiJumpScene extends EventScene {
   private distance = 0;
   private timeScale = 1;
   private cam = { x: 0, y: 0, s: 9 };
+  private shown = { angle: 0, rel: 0 };
   private toBeat = 0;
   private world!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
@@ -87,10 +93,12 @@ export class SkiJumpScene extends EventScene {
     this.phase = 'gate';
     this.inrun = { s: 0, v: 0 };
     this.flight = null;
+    this.peakHeight = 0;
     this.pressedAt = null;
     this.quality = 0;
     this.timeScale = 1;
     this.landing = 'flat';
+    this.shown = { angle: 0, rel: 0 };
     this.labels = [];
     this.wind = Math.round((Math.random() * 2.4 - 0.8) * 10) / 10;
     this.gustSeed = Math.random() * 100;
@@ -128,7 +136,7 @@ export class SkiJumpScene extends EventScene {
       w: kb.addKey(Phaser.Input.Keyboard.KeyCodes.W),
       s: kb.addKey(Phaser.Input.Keyboard.KeyCodes.S),
     };
-    kb.on('keydown-SPACE', () => this.onSpace());
+    kb.on('keydown-SPACE', (ev: KeyboardEvent) => !ev.repeat && this.onSpace());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => p.leftButtonDown() && this.onSpace());
 
     const start = inrunAt(0);
@@ -139,7 +147,7 @@ export class SkiJumpScene extends EventScene {
         : `Final round · wind ${this.windLabel()} · ${this.state.player[0].distance.toFixed(1)} m in round 1`;
     if (this.round === 1) this.showIntro('skijump', note, () => this.readyAtGate());
     else this.readyAtGate();
-    this.draw();
+    this.draw(0);
   }
 
   private windLabel(): string {
@@ -181,11 +189,11 @@ export class SkiJumpScene extends EventScene {
       const err = Math.abs(toEdge - 0.6);
       this.quality = clamp(1 - Math.max(0, err - 0.6) / 4.5, 0.08, 1);
       const label = this.quality > 0.92 ? 'PERFECT TAKE-OFF' : this.quality > 0.75 ? 'GOOD TAKE-OFF' : toEdge > 0.6 ? 'TOO EARLY' : 'LATE';
-      this.showTip(label, 1.6, 640);
-    } else if (this.phase === 'flight' && this.flight && !this.flight.landingReady) {
+      this.showTip(label, 1.6, TIP_Y);
+    } else if (this.phase === 'flight' && this.flight && !this.flight.landingReady && this.landingArmed()) {
       this.flight.landingReady = true;
       this.landing = heightAboveGround(this.flight) <= 2.6 ? 'telemark' : 'early';
-      if (this.landing === 'early') this.showTip('Too early: you lost your lift', 1.6, 640);
+      if (this.landing === 'early') this.showTip('Too early: you lost your lift', 1.6, TIP_Y);
     } else if (this.phase === 'scored') {
       this.continueOn();
     }
@@ -195,7 +203,7 @@ export class SkiJumpScene extends EventScene {
     const real = Math.min(0.05, delta / 1000);
     this.elapsed += real;
     if (!this.busy || this.phase === 'scored') this.step(real);
-    this.draw();
+    this.draw(real);
   }
 
   private step(real: number): void {
@@ -214,6 +222,7 @@ export class SkiJumpScene extends EventScene {
       const sub = Math.ceil(dt / 0.004);
       for (let i = 0; i < sub && this.phase === 'flight'; i++) {
         stepFlight(this.flight, control, this.wind, gustAt(this.flight.t, this.gustSeed), dt / sub);
+        this.peakHeight = Math.max(this.peakHeight, heightAboveGround(this.flight));
         if (heightAboveGround(this.flight) <= 0) this.touchDown();
       }
     } else if (this.phase === 'outrun') {
@@ -225,10 +234,14 @@ export class SkiJumpScene extends EventScene {
     }
   }
 
+  private landingArmed(): boolean {
+    return !!this.flight && this.peakHeight - heightAboveGround(this.flight) > 0.5;
+  }
+
   private takeOff(): void {
     if (this.pressedAt === null) {
       this.quality = 0.12;
-      this.showTip('LATE: you rolled off the table', 1.6, 640);
+      this.showTip('LATE: you rolled off the table', 1.6, TIP_Y);
     }
     this.flight = takeoff(this.inrun.v, this.quality);
     this.phase = 'flight';
@@ -349,14 +362,22 @@ export class SkiJumpScene extends EventScene {
     return { x, y: groundAt(x), angle: groundSlope(x), rel: 0, pose };
   }
 
-  private draw(): void {
+  private smoothPose(dt: number): ReturnType<SkiJumpScene['jumperPose']> {
     const jp = this.jumperPose();
+    const k = this.phase === 'gate' ? 1 : 1 - Math.exp(-dt / POSE_TAU);
+    this.shown.angle += (jp.angle - this.shown.angle) * k;
+    this.shown.rel += (jp.rel - this.shown.rel) * k;
+    return { ...jp, angle: this.shown.angle, rel: this.shown.rel };
+  }
+
+  private draw(dt: number): void {
+    const jp = this.smoothPose(dt);
     const lead = this.phase === 'flight' && this.flight ? this.flight.vx * 0.5 : this.phase === 'inrun' ? 6 : 0;
     const targetS = this.phase === 'flight' ? 7 : this.phase === 'gate' ? 9 : 8;
-    const k = this.phase === 'gate' ? 1 : 0.12;
+    const k = this.phase === 'gate' ? 1 : 1 - Math.exp(-dt * CAMERA_FOLLOW);
     this.cam.x += (jp.x + lead - this.cam.x) * k;
     this.cam.y += (jp.y - 4 - this.cam.y) * k;
-    this.cam.s += (targetS - this.cam.s) * 0.05;
+    this.cam.s += (targetS - this.cam.s) * (1 - Math.exp(-dt * CAMERA_ZOOM));
     const S = this.cam.s;
     const sx = (x: number) => GAME_WIDTH / 2 + (x - this.cam.x) * S;
     const sy = (y: number) => 380 - (y - this.cam.y) * S;
@@ -488,7 +509,7 @@ export class SkiJumpScene extends EventScene {
       const p = posture(f.theta);
       g.fillStyle(p > 0.9 ? 0x7cfc9a : p > 0.6 ? 0xffe066 : 0xff6b6b, 1).fillCircle(gx, top - 20, 8);
       const hag = heightAboveGround(f);
-      if (hag < 9 && !f.landingReady) {
+      if (hag < 9 && !f.landingReady && this.landingArmed()) {
         const y = 660;
         this.panel(g, barX - 20, y - 34, barW + 40, 62);
         g.fillStyle(0x23466e, 1).fillRoundedRect(barX, y, barW, 14, 7);
