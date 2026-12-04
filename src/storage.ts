@@ -44,10 +44,12 @@ export interface Settings {
 
 const DEFAULT_SETTINGS: Settings = { choice: 'julympics', format: 'sprint', difficulty: 'training', category: 'women', name: DEFAULT_PLAYER_NAME };
 
+const PREVIOUS_DEFAULT_NAME = 'Malva Bark';
+
 export function loadSettings(): Settings {
   const stored = read<Partial<Settings>>('settings', {});
   const merged = { ...DEFAULT_SETTINGS, ...stored };
-  if (!merged.name?.trim()) merged.name = DEFAULT_PLAYER_NAME;
+  if (!merged.name?.trim() || merged.name === PREVIOUS_DEFAULT_NAME) merged.name = DEFAULT_PLAYER_NAME;
   return merged;
 }
 

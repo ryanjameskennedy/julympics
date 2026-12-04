@@ -13,7 +13,7 @@ Open http://localhost:5173.
 
 ## Biathlon
 
-Type the athlete's name on the menu (it defaults to Malva Bark), pick a competition and the rivals' strength, then start.
+Type the athlete's name on the menu (it defaults to Malva Bark Kennedy), pick a competition and the rivals' strength, then start.
 
 - **Competitions:** 7.5 km Sprint (prone + standing, 150 m penalty loop per miss), 12.5 km Short Individual (4 shootings, +45 s per miss), 12.5 km Mass Start (4 shootings, everyone starts together) and 2.5 km Time Trial (skiing only).
 - **Rivals:** Training, World Cup or Olympics. Norway is the team to beat at every level.
