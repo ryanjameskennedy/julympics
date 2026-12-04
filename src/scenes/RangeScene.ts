@@ -10,6 +10,7 @@ import { drawForest, ensureGradient } from '../ui/scenery';
 import { shade } from '../ui/skier';
 import { text } from '../ui/widgets';
 import { formatGap, formatTime, ordinal } from '../util/format';
+import { restartSkiEvent } from '../events/skiFlow';
 import { openPause } from './PauseScene';
 
 const TARGET_Y = 330;
@@ -20,6 +21,8 @@ const SIGHT_R = DISC_R * 1.3;
 const VIGNETTE_R = 190;
 const SHOTS = 5;
 const SETUP_SECONDS = 3;
+const ARRIVE_SECONDS = 1.4;
+const READY_AFTER = 0.35;
 const EXIT_SECONDS = 3;
 const HOLD_SECONDS = 4.5;
 const STRAIN_AFTER = 2.6;
@@ -79,6 +82,7 @@ export class RangeScene extends Phaser.Scene {
   private results: boolean[] = [];
   private hits: boolean[] = [];
   private cooldownUntil = 0;
+  private pendingShot = false;
   private wind = { speed: 0, dir: 1 };
 
   private aimBase: Vec = { x: GAME_WIDTH / 2, y: TARGET_Y + 120 };
@@ -99,12 +103,14 @@ export class RangeScene extends Phaser.Scene {
   private dyn!: Phaser.GameObjects.Graphics;
   private vignette!: Phaser.GameObjects.Image;
   private sight!: Phaser.GameObjects.Graphics;
+  private flags!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
   private clockText!: Phaser.GameObjects.Text;
   private rangeText!: Phaser.GameObjects.Text;
   private hrText!: Phaser.GameObjects.Text;
   private breathText!: Phaser.GameObjects.Text;
   private windText!: Phaser.GameObjects.Text;
+  private windInfo!: Phaser.GameObjects.Text;
   private bannerText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private boardText!: Phaser.GameObjects.Text;
@@ -140,6 +146,7 @@ export class RangeScene extends Phaser.Scene {
     this.hits = [false, false, false, false, false];
     this.flaps = [];
     this.cooldownUntil = 0;
+    this.pendingShot = false;
     this.wind = { speed: Math.round(Math.random() * 35) / 10, dir: Math.random() < 0.5 ? -1 : 1 };
     this.aimBase = { x: GAME_WIDTH / 2, y: TARGET_Y + 140 };
     this.recoil = { y: 0, v: 0 };
@@ -170,6 +177,7 @@ export class RangeScene extends Phaser.Scene {
     this.ensureVignette();
     this.vignette = this.add.image(0, 0, 'vignette').setDisplaySize(GAME_WIDTH * 2, GAME_HEIGHT * 2);
     this.sight = this.add.graphics();
+    this.flags = this.add.graphics().setDepth(4);
 
     this.hud = this.add.graphics().setDepth(5);
     const stageNo = this.leg.index + 1;
@@ -181,7 +189,8 @@ export class RangeScene extends Phaser.Scene {
     this.rangeText = text(this, 36, 96, '', 15, '#c9d9ea').setDepth(6);
     this.hrText = text(this, GAME_WIDTH - 230, 30, '', 22, '#ffffff').setDepth(6);
     this.breathText = text(this, GAME_WIDTH - 266, 66, 'BREATH', 12, '#c9d9ea').setDepth(6);
-    this.windText = text(this, GAME_WIDTH - 266, 98, '', 15, '#ffffff').setDepth(6);
+    this.windText = text(this, GAME_WIDTH - 266, 92, 'WIND', 12, '#c9d9ea').setDepth(6);
+    this.windInfo = text(this, GAME_WIDTH - 200, 110, '', 12, '#ffffff', { fontStyle: 'normal' }).setDepth(6);
     this.bannerText = text(this, GAME_WIDTH / 2, 200, '', 40, '#ffffff', {
       backgroundColor: 'rgba(11,37,69,0.92)',
       padding: { x: 24, y: 12 },
@@ -283,7 +292,7 @@ export class RangeScene extends Phaser.Scene {
   private onKey(ev: KeyboardEvent): void {
     if (ev.repeat) return;
     if (ev.code === 'Escape' || ev.code === 'KeyP') {
-      openPause(this, !!this.practice);
+      openPause(this, this.practice ? { practice: true } : { restart: restartSkiEvent });
       return;
     }
     if (ev.code === 'KeyM') toggleMute();
@@ -294,7 +303,7 @@ export class RangeScene extends Phaser.Scene {
   }
 
   private onBlur(): void {
-    if (this.scene.isActive()) openPause(this, !!this.practice);
+    if (this.scene.isActive()) openPause(this, this.practice ? { practice: true } : { restart: restartSkiEvent });
   }
 
   private onResume(): void {
@@ -307,7 +316,8 @@ export class RangeScene extends Phaser.Scene {
       this.nextPracticeRound(this.stance);
       return;
     }
-    this.fire();
+    if (this.phase === 'arrive') this.pendingShot = true;
+    else this.fire();
   }
 
   private nextPracticeRound(stance: Stance): void {
@@ -415,12 +425,16 @@ export class RangeScene extends Phaser.Scene {
     }
     recoverAtRange(sk, dt);
 
-    if (this.phase === 'arrive' && this.elapsed > 1.4) {
+    if (this.phase === 'arrive' && (this.elapsed > ARRIVE_SECONDS || (this.pendingShot && this.elapsed >= READY_AFTER))) {
       this.phase = 'aim';
       this.tweens.add({ targets: this.bannerText, alpha: 0, duration: 250, onComplete: () => this.bannerText.setVisible(false) });
     }
 
     this.updateSway(dt);
+    if (this.pendingShot && this.phase === 'aim') {
+      this.pendingShot = false;
+      this.fire();
+    }
     this.draw();
   }
 
@@ -493,9 +507,9 @@ export class RangeScene extends Phaser.Scene {
   }
 
   private draw(): void {
-    const g = this.dyn.clear();
-    this.drawWindFlag(g, GAME_WIDTH / 2 - 520, 150);
-    this.drawWindFlag(g, GAME_WIDTH / 2 + 520, 150);
+    this.dyn.clear();
+    const f = this.flags.clear();
+    [-260, 0, 260].forEach((dx, i) => this.drawWindFlag(f, GAME_WIDTH / 2 + dx, 132, i));
 
     this.vignette.setPosition(this.aim.x, this.aim.y);
     const s = this.sight.clear();
@@ -520,27 +534,57 @@ export class RangeScene extends Phaser.Scene {
     this.drawHud();
   }
 
-  private drawWindFlag(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    const t = this.elapsed;
-    const strength = Math.min(1, this.wind.speed / 3.5);
-    g.lineStyle(4, 0x666666, 1).lineBetween(x, y, x, y + 100);
-    const len = 30 + strength * 40;
-    const droop = (1 - strength) * 30;
-    const dir = this.wind.dir;
-    g.fillStyle(0xff6b00, 1);
-    g.beginPath();
-    g.moveTo(x, y);
-    const n = 8;
-    for (let i = 0; i <= n; i++) {
-      const f = i / n;
-      g.lineTo(x + dir * len * f, y + droop * f + Math.sin(t * 7 - f * 5) * 4 * f * (0.3 + strength));
+  private liveWind(): number {
+    return this.windDrift() / 6;
+  }
+
+  private drawWindFlag(g: Phaser.GameObjects.Graphics, x: number, y: number, index: number): void {
+    const t = this.elapsed + index * 0.37;
+    const live = this.liveWind();
+    const strength = Math.min(1, Math.abs(live) / 3.5);
+    const dir = live < 0 ? -1 : 1;
+    const len = 44 + strength * 76;
+    const height = 26;
+    const droop = (1 - strength) * 34;
+    const flutter = (f: number) => Math.sin(t * (5 + strength * 6) - f * 5) * (2 + strength * 5) * f;
+    const top = (f: number): [number, number] => [x + dir * len * f, y + droop * f + flutter(f)];
+    const bottom = (f: number): [number, number] => [x + dir * len * f * 0.96, y + height * (1 - 0.35 * f) + droop * f * 1.15 + flutter(f)];
+
+    g.fillStyle(0x0b2545, 0.35).fillRect(x - 3, y - 4, 6, 76);
+    g.lineStyle(4, 0xe8edf2, 1).lineBetween(x, y - 4, x, y + 70);
+    g.fillStyle(0xfecc02, 1).fillCircle(x, y - 6, 4);
+    const stripes = 4;
+    const steps = 3;
+    for (let k = 0; k < stripes; k++) {
+      g.fillStyle(k % 2 === 0 ? 0xff5a00 : 0xffffff, 1).beginPath();
+      const pts: [number, number][] = [];
+      for (let j = 0; j <= steps; j++) pts.push(top((k + j / steps) / stripes));
+      for (let j = steps; j >= 0; j--) pts.push(bottom((k + j / steps) / stripes));
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (const [px, py] of pts.slice(1)) g.lineTo(px, py);
+      g.closePath().fillPath();
     }
-    for (let i = n; i >= 0; i--) {
-      const f = i / n;
-      g.lineTo(x + dir * len * f * 0.97, y + 16 + droop * f * 1.2 + Math.sin(t * 7 - f * 5) * 4 * f * (0.3 + strength));
+    g.lineStyle(1.5, 0x0b2545, 0.5).strokePoints([...Array.from({ length: 9 }, (_, j) => top(j / 8)), ...Array.from({ length: 9 }, (_, j) => bottom((8 - j) / 8))].map(([px, py]) => new Phaser.Math.Vector2(px, py)), true);
+  }
+
+  private drawWindGauge(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const width = 150;
+    const mid = x + width / 2;
+    const live = this.liveWind();
+    const fill = (Math.min(1, Math.abs(live) / 4.5) * width) / 2;
+    const color = this.wind.speed < 1.2 ? 0x7cfc9a : this.wind.speed < 2.4 ? 0xffd43b : 0xff922b;
+    g.fillStyle(0x23466e, 1).fillRoundedRect(x, y, width, 14, 5);
+    if (fill > 1) {
+      const end = mid + Math.sign(live) * fill;
+      g.fillStyle(color, 1).fillRect(Math.min(mid, end), y + 2, Math.abs(end - mid), 10);
+      g.fillTriangle(end, y - 2, end, y + 16, end + Math.sign(live) * 9, y + 7);
     }
-    g.closePath();
-    g.fillPath();
+    g.fillStyle(0xffffff, 0.8).fillRect(mid - 1, y - 3, 2, 20);
+    const side = this.wind.dir > 0 ? 'right →' : '← left';
+    this.windInfo
+      .setText(this.wind.speed < 0.3 ? 'calm' : `${this.wind.speed.toFixed(1)} m/s · pushes shots ${side}`)
+      .setColor(this.wind.speed < 1.2 ? '#c9d9ea' : this.wind.speed < 2.4 ? '#ffe066' : '#ffb26b')
+      .setPosition(x, y + 18);
   }
 
   private drawHud(): void {
@@ -572,8 +616,8 @@ export class RangeScene extends Phaser.Scene {
     const airColor = this.elapsed < this.gaspUntil ? 0xff6b6b : this.holding ? (this.holdTime > STRAIN_AFTER ? 0xff922b : 0x74c0fc) : 0xa5d8ff;
     g.fillStyle(airColor, 1).fillRoundedRect(bx, 66, Math.max(3, 150 * this.air), 14, 5);
     g.fillStyle(0xffffff, 0.6).fillRect(bx + 150 * 0.2, 66, 1.5, 14);
-    const arrow = this.wind.speed < 0.2 ? '·' : this.wind.dir > 0 ? '→' : '←';
-    this.windText.setText(`Wind ${this.wind.speed.toFixed(1)} m/s ${arrow}`).setPosition(rx + 24, 92);
+    this.windText.setPosition(rx + 24, 92);
+    this.drawWindGauge(g, bx, 92);
 
     const cx = GAME_WIDTH / 2 - 100;
     const cy = GAME_HEIGHT - 72;

@@ -2,13 +2,22 @@ import Phaser from 'phaser';
 import { sfx } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { NATIONS } from '../data/nations';
-import { getRace, startRace, type Standing } from '../race/race';
+import { EVENTS } from '../events/events';
+import { launchEvent } from '../events/launch';
+import { formatScore, type ResultSheet, type SheetRow } from '../events/sheet';
+import { biathlonSheet } from '../events/skiFlow';
+import { getRace } from '../race/race';
+import { getSession, loadChampionship, recordEventRanks } from '../session';
 import { addRecord, bestFor } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { drawSkier } from '../ui/skier';
 import { button, text } from '../ui/widgets';
-import { formatGap, formatTime, ordinal } from '../util/format';
+import { ordinal } from '../util/format';
+
+export interface ResultsData {
+  sheet?: ResultSheet;
+}
 
 interface Confetti {
   x: number;
@@ -23,33 +32,43 @@ interface Confetti {
 export class ResultsScene extends Phaser.Scene {
   private confetti: Confetti[] = [];
   private confettiGfx!: Phaser.GameObjects.Graphics;
+  private sheet!: ResultSheet;
 
   constructor() {
     super('Results');
   }
 
-  create(): void {
+  create(data: ResultsData): void {
     this.input.setDefaultCursor('default');
     this.cameras.main.fadeIn(400, 11, 37, 69);
-    const race = getRace();
-    const standings = race.finalStandings();
-    const me = standings.find((s) => s.competitor.isPlayer)!;
-    const playerName = race.player.name;
-    const previousBest = bestFor(race.format.id, race.difficulty.id);
-    const newBest = previousBest === null || me.time < previousBest.time;
+    const sheet = data?.sheet ?? biathlonSheet(getRace());
+    this.sheet = sheet;
+    const session = getSession();
+    const rows = sheet.rows;
+    const me = rows.find((r) => r.isPlayer)!;
+    const unit = EVENTS[sheet.event].unit;
+    const previousBest = bestFor(sheet.event, sheet.variant, sheet.difficulty);
+    const better = (a: number, b: number) => (unit === 'points' ? a > b : a < b);
+    const newBest = !me.dnf && (previousBest === null || better(me.score, previousBest.score));
+    const winner = rows[0];
     addRecord({
       date: new Date().toISOString(),
-      name: playerName,
-      format: race.format.id,
-      difficulty: race.difficulty.id,
+      name: me.name,
+      event: sheet.event,
+      variant: sheet.variant,
+      difficulty: sheet.difficulty,
       rank: me.rank,
-      field: standings.length,
-      time: me.time,
-      misses: [...race.player.misses],
-      winner: standings[0].competitor.isPlayer ? playerName : standings[0].competitor.name,
-      winnerNation: standings[0].competitor.nation,
-      norwayBeaten: standings.every((s) => s.competitor.nation !== 'NOR' || s.rank > me.rank),
+      field: rows.length,
+      score: me.score,
+      dnf: me.dnf || undefined,
+      misses: sheet.misses ?? [],
+      winner: winner.name,
+      winnerNation: winner.nation,
+      norwayBeaten: rows.every((r) => r.nation !== 'NOR' || r.rank > me.rank),
+      championship: session.championship || undefined,
     });
+    const championship = session.championship ? loadChampionship() : null;
+    if (championship) recordEventRanks(championship, sheet.event, rows);
 
     addSky(this);
     const bg = this.add.graphics();
@@ -57,43 +76,49 @@ export class ResultsScene extends Phaser.Scene {
     bg.fillStyle(0xf4f8fc, 1).fillRect(0, 470, GAME_WIDTH, GAME_HEIGHT - 470);
     bg.fillStyle(0x0b2545, 0.92).fillRoundedRect(500, 24, 760, 672, 16);
 
-    text(this, 40, 30, 'THE VERDICT IS IN', 18, '#0b2545');
-    text(this, 40, 54, race.format.name, 34, '#0b2545');
-    text(this, 40, 96, `${race.difficulty.name} · Women`, 18, '#24558c');
+    text(this, 40, 30, championship ? 'JULYMPICS · EVENT RESULT' : 'THE VERDICT IS IN', 18, '#0b2545');
+    const title = text(this, 40, 54, sheet.title, 34, '#0b2545');
+    if (title.width > 440) title.setScale(440 / title.width);
+    text(this, 40, 96, sheet.subtitle, 18, '#24558c');
 
-    this.drawPodium(standings, playerName);
-    this.drawTable(standings, playerName);
+    this.drawPodium(rows, sheet.event === 'biathlon');
+    this.drawTable(sheet);
 
-    const leader = standings[0];
-    const norwayAhead = standings.filter((s) => s.competitor.nation === 'NOR' && s.rank < me.rank).length;
+    const norwayAhead = rows.filter((r) => r.nation === 'NOR' && r.rank < me.rank).length;
     let verdict: string;
-    if (me.rank === 1) verdict = `GOLD FOR SWEDEN!\n${playerName} beats Norway!`;
+    if (me.dnf) verdict = `${me.main} this time.\n${winner.name} (${winner.nation}) wins.`;
+    else if (me.rank === 1) verdict = `GOLD FOR SWEDEN!\n${me.name} beats Norway!`;
     else if (norwayAhead === 0) verdict = `${ordinal(me.rank)} place, ahead of\nevery Norwegian!`;
-    else if (leader.competitor.nation === 'NOR')
-      verdict = `Norway on top again.\n${leader.competitor.name} wins. Revenge next time!`;
-    else verdict = `${leader.competitor.name} (${leader.competitor.nation}) wins.\nYou were ${ordinal(me.rank)}.`;
-    text(this, 250, 470, verdict, 24, me.rank === 1 ? '#c99a00' : '#0b2545', { align: 'center' }).setOrigin(0.5, 0);
+    else if (winner.nation === 'NOR') verdict = `Norway on top again.\n${winner.name} wins. Revenge next time!`;
+    else verdict = `${winner.name} (${winner.nation}) wins.\nYou were ${ordinal(me.rank)}.`;
+    text(this, 250, 470, verdict, 24, me.rank === 1 && !me.dnf ? '#c99a00' : '#0b2545', { align: 'center' }).setOrigin(0.5, 0);
 
-    const misses = race.totalShootingMisses(race.player);
-    const shots = race.format.stages.length * 5;
-    const pbLine = newBest
-      ? previousBest === null
-        ? 'First result recorded!'
-        : `New personal best! (was ${formatTime(previousBest.time)})`
-      : `Personal best ${formatTime(previousBest.time)}`;
-    const shootingLine = shots ? ` · shooting ${shots - misses}/${shots}` : '';
-    text(this, 250, 548, `${formatTime(me.time)}${shootingLine}\n${pbLine}`, 18, '#24558c', {
-      align: 'center',
-    }).setOrigin(0.5, 0);
+    let pbLine = '';
+    if (!me.dnf) {
+      const fmt = (v: number) => formatScore(sheet.event, v);
+      pbLine = newBest
+        ? previousBest === null
+          ? 'First result recorded!'
+          : `New personal best! (was ${fmt(previousBest.score)})`
+        : `Personal best ${fmt(previousBest!.score)}`;
+    }
+    text(this, 250, 548, `${sheet.summary}\n${pbLine}`, 18, '#24558c', { align: 'center' }).setOrigin(0.5, 0);
 
-    button(this, 92, 650, 150, 52, 'Race again', () => this.again(), { primary: true, size: 20 });
-    button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
-    button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
-    this.input.keyboard?.once('keydown-ENTER', () => this.again());
+    if (championship) {
+      button(this, 92, 650, 150, 52, 'Continue', () => this.scene.start('Standings'), { primary: true, size: 20 });
+      button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
+      button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
+      this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('Standings'));
+    } else {
+      button(this, 92, 650, 150, 52, 'Go again', () => this.again(), { primary: true, size: 20 });
+      button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
+      button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
+      this.input.keyboard?.once('keydown-ENTER', () => this.again());
+    }
 
     this.confettiGfx = this.add.graphics().setDepth(10);
     this.confetti = [];
-    if (me.rank <= 3) {
+    if (!me.dnf && me.rank <= 3) {
       sfx.fanfare();
       const colors = me.rank === 1 ? [0x006aa7, 0xfecc02, 0xffffff] : [0x006aa7, 0xfecc02, 0xcd7f32, 0xc0c0c0];
       for (let i = 0; i < 160; i++) {
@@ -111,12 +136,10 @@ export class ResultsScene extends Phaser.Scene {
   }
 
   private again(): void {
-    const race = getRace();
-    startRace(race.format.id, race.difficulty.id, race.player.name);
-    this.scene.start('Ski');
+    launchEvent(this.scene, this.sheet.event, this.sheet.variant);
   }
 
-  private drawPodium(standings: Standing[], playerName: string): void {
+  private drawPodium(rows: SheetRow[], rifle: boolean): void {
     const g = this.add.graphics();
     const base = 420;
     const blocks: [number, number, number, string][] = [
@@ -125,42 +148,42 @@ export class ResultsScene extends Phaser.Scene {
       [2, 380, 60, '3'],
     ];
     for (const [idx, x, h, label] of blocks) {
-      const s = standings[idx];
-      if (!s) continue;
-      const c = s.competitor;
+      const r = rows[idx];
+      if (!r || r.dnf) continue;
       g.fillStyle(idx === 0 ? 0xfecc02 : idx === 1 ? 0xc0c7d0 : 0xd09a5c, 1).fillRect(x - 58, base - h, 116, h);
       g.lineStyle(2, 0x0b2545, 0.4).strokeRect(x - 58, base - h, 116, h);
       text(this, x, base - h / 2, label, 40, '#0b2545').setOrigin(0.5);
-      drawSkier(g, x, base - h, 0, 0, 'stand', NATIONS[c.nation], 1.1);
-      drawFlag(g, c.nation, x - 18, base - h - 132, 36, 24);
-      const who = c.isPlayer ? playerName.split(' ')[0] : c.name.split(' ').slice(-1)[0];
-      text(this, x, base - h - 150, who, 17, c.isPlayer ? '#c99a00' : '#0b2545').setOrigin(0.5);
+      drawSkier(g, x, base - h, 0, 0, 'stand', NATIONS[r.nation], 1.1, 1, rifle);
+      drawFlag(g, r.nation, x - 18, base - h - 132, 36, 24);
+      const who = r.isPlayer ? r.name.split(' ')[0] : r.name.split(' ').slice(-1)[0];
+      text(this, x, base - h - 150, who, 17, r.isPlayer ? '#c99a00' : '#0b2545').setOrigin(0.5);
     }
   }
 
-  private drawTable(standings: Standing[], playerName: string): void {
+  private drawTable(sheet: ResultSheet): void {
     const g = this.add.graphics();
     const x = 520;
     const top = 44;
-    const rowH = Math.min(36, (GAME_HEIGHT - 100) / standings.length);
+    const rows = sheet.rows;
+    const rowH = Math.min(36, (GAME_HEIGHT - 100) / rows.length);
+    const extraX = sheet.extraLabels.length > 1 ? [470, 552] : [552];
     text(this, x + 8, top, 'Rk', 14, '#9fb8d6');
     text(this, x + 90, top, 'Athlete', 14, '#9fb8d6');
-    text(this, x + 440, top, 'Shooting', 14, '#9fb8d6');
-    text(this, x + 600, top, 'Time', 14, '#9fb8d6').setOrigin(1, 0);
-    text(this, x + 720, top, 'Behind', 14, '#9fb8d6').setOrigin(1, 0);
-    standings.forEach((s, i) => {
+    sheet.extraLabels.forEach((label, i) => text(this, x + extraX[i], top, label, 14, '#9fb8d6').setOrigin(1, 0));
+    text(this, x + 640, top, sheet.mainLabel, 14, '#9fb8d6').setOrigin(1, 0);
+    text(this, x + 726, top, 'Behind', 14, '#9fb8d6').setOrigin(1, 0);
+    rows.forEach((r, i) => {
       const y = top + 26 + i * rowH;
-      const c = s.competitor;
-      if (c.isPlayer) g.fillStyle(0xfecc02, 0.25).fillRoundedRect(x - 4, y - 3, 736, rowH - 2, 6);
+      if (r.isPlayer) g.fillStyle(0xfecc02, 0.25).fillRoundedRect(x - 4, y - 3, 736, rowH - 2, 6);
       else if (i % 2) g.fillStyle(0xffffff, 0.04).fillRect(x - 4, y - 3, 736, rowH - 2);
-      const color = c.isPlayer ? '#fecc02' : c.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
-      text(this, x + 8, y, String(s.rank), 17, color);
-      drawFlag(g, c.nation, x + 48, y + 2, 28, 18);
-      text(this, x + 90, y, c.isPlayer ? playerName : c.name, 17, color);
-      text(this, x + 330, y + 2, c.nation, 14, '#9fb8d6');
-      text(this, x + 440, y, c.misses.length ? c.misses.join(' + ') : '–', 17, color);
-      text(this, x + 600, y, formatTime(s.time), 17, color).setOrigin(1, 0);
-      text(this, x + 720, y, formatGap(s.gap), 17, color).setOrigin(1, 0);
+      const color = r.isPlayer ? '#fecc02' : r.nation === 'NOR' ? '#ff9b9b' : '#ffffff';
+      text(this, x + 8, y, r.dnf ? '–' : String(r.rank), 17, color);
+      drawFlag(g, r.nation, x + 48, y + 2, 28, 18);
+      text(this, x + 90, y, r.name, 17, color);
+      text(this, x + 318, y + 2, r.nation, 14, '#9fb8d6');
+      r.extra.forEach((value, k) => text(this, x + extraX[k], y, value, 17, color).setOrigin(1, 0));
+      text(this, x + 640, y, r.main, 17, color).setOrigin(1, 0);
+      text(this, x + 726, y, r.behind, 17, color).setOrigin(1, 0);
     });
   }
 

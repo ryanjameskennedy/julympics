@@ -112,6 +112,7 @@ export function drawSkier(
   look: SkierLook,
   scale = 1,
   alpha = 1,
+  rifle = true,
 ): void {
   const f = pose === 'skate' ? skateFrame(phase) : pose === 'tuck' ? tuckFrame() : standFrame();
   const bodyAngle = slopeAngle * 0.55;
@@ -153,9 +154,11 @@ export function drawSkier(
   line(tb(f.knees[1]), backFoot, 7, backSuit);
   line(shoulder, tb(f.hands[1]), 5.5, backSuit);
 
-  const rifleTop = tb([f.shoulder[0] - 13, f.shoulder[1] - 6]);
-  const rifleBottom = tb([f.hip[0] - 9, f.hip[1] + 2]);
-  line(rifleTop, rifleBottom, 4, RIFLE);
+  if (rifle) {
+    const rifleTop = tb([f.shoulder[0] - 13, f.shoulder[1] - 6]);
+    const rifleBottom = tb([f.hip[0] - 9, f.hip[1] + 2]);
+    line(rifleTop, rifleBottom, 4, RIFLE);
+  }
 
   line(hip, shoulder, 12, look.suit);
   const bibA = tb([f.hip[0] * 0.4 + f.shoulder[0] * 0.6, f.hip[1] * 0.4 + f.shoulder[1] * 0.6]);

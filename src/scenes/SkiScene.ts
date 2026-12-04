@@ -2,15 +2,7 @@ import Phaser from 'phaser';
 import { sfx, toggleMute } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH, SKI_TIME_SCALE } from '../config';
 import { NATIONS } from '../data/nations';
-import {
-  LAP_COURSE,
-  LAP_LENGTH,
-  PENALTY_COURSE,
-  PENALTY_LOOP_LENGTH,
-  STADIUM_ENTRY,
-  STADIUM_EXIT,
-  type Course,
-} from '../race/course';
+import { PENALTY_COURSE, PENALTY_LOOP_LENGTH, type Course } from '../race/course';
 import { lapDistanceAt } from '../race/pace';
 import {
   PHYS,
@@ -23,6 +15,7 @@ import {
   type Side,
 } from '../race/physics';
 import { PENALTY_SECONDS, getRace, type Competitor, type Leg, type Race } from '../race/race';
+import { finishSkiRace, restartSkiEvent } from '../events/skiFlow';
 import { openPause } from './PauseScene';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, drawTree, hash, Snowfall } from '../ui/scenery';
@@ -59,6 +52,7 @@ export class SkiScene extends Phaser.Scene {
   private race!: Race;
   private leg!: Leg;
   private course!: Course;
+  private lap!: Course;
   private legLength = 0;
   private legTime = 0;
   private phase = 0;
@@ -114,8 +108,9 @@ export class SkiScene extends Phaser.Scene {
     this.race = getRace();
     this.leg = this.race.currentLeg!;
     const penalty = this.leg.kind === 'penalty';
-    this.course = penalty ? PENALTY_COURSE : LAP_COURSE;
-    this.legLength = penalty ? this.race.player.misses[this.leg.index] * PENALTY_LOOP_LENGTH : LAP_LENGTH;
+    this.lap = this.race.format.course;
+    this.course = penalty ? PENALTY_COURSE : this.lap;
+    this.legLength = penalty ? this.race.player.misses[this.leg.index] * PENALTY_LOOP_LENGTH : this.lap.length;
     this.legTime = 0;
     this.elapsed = 0;
     this.lastBeat = -99;
@@ -206,7 +201,7 @@ export class SkiScene extends Phaser.Scene {
       .setDepth(8)
       .setVisible(false);
     this.profile = [];
-    for (let s = 0; s <= LAP_LENGTH; s += 25) this.profile.push(LAP_COURSE.heightAt(s));
+    for (let s = 0; s <= this.lap.length; s += 25) this.profile.push(this.lap.heightAt(s));
 
     const kb = this.input.keyboard!;
     this.keys = {
@@ -224,7 +219,12 @@ export class SkiScene extends Phaser.Scene {
 
     if (this.countdown > 0) {
       this.bigText.setVisible(true);
-      const start = this.race.format.startInterval ? `Bib ${this.race.player.bib} · interval start` : 'Mass start: everyone goes together';
+      const f = this.race.format;
+      const start = f.id === 'xcfinal'
+        ? 'Sprint final: six skiers, mass start'
+        : f.startInterval
+          ? `Bib ${this.race.player.bib} · interval start`
+          : 'Mass start: everyone goes together';
       this.subText.setText(`${start}\nAlternate A and D in time with the marker`).setVisible(true);
     }
     if (this.toastQueued) this.showToast(this.toastQueued);
@@ -234,7 +234,7 @@ export class SkiScene extends Phaser.Scene {
   private onKey(ev: KeyboardEvent): void {
     if (ev.repeat) return;
     if (ev.code === 'Escape' || ev.code === 'KeyP') {
-      if (!this.finishing) openPause(this);
+      if (!this.finishing) this.pause();
       return;
     }
     if (ev.code === 'KeyM') {
@@ -267,7 +267,11 @@ export class SkiScene extends Phaser.Scene {
   }
 
   private onBlur(): void {
-    if (!this.finishing && this.scene.isActive()) openPause(this);
+    if (!this.finishing && this.scene.isActive()) this.pause();
+  }
+
+  private pause(): void {
+    openPause(this, { restart: restartSkiEvent });
   }
 
   private showRating(label: string, color: string): void {
@@ -356,9 +360,9 @@ export class SkiScene extends Phaser.Scene {
       this.showTip('Uphill! Get out of the tuck and push');
     } else if (!this.tucking && grade < -0.04 && sk.v > 8) {
       this.showTip('Downhill: hold S / ↓ to tuck and recover energy');
-    } else if (this.leg.kind === 'ski' && rangeNext && sk.s > STADIUM_ENTRY - 150 && sk.hr > 160) {
+    } else if (this.leg.kind === 'ski' && rangeNext && sk.s > this.lap.stadiumEntry - 150 && sk.hr > 160) {
       this.showTip('Range ahead. Ease off to bring your heart rate down');
-    } else if (lastLap && sk.s > LAP_LENGTH - 500) {
+    } else if (lastLap && sk.s > this.lap.length - Math.min(500, this.lap.length * 0.3)) {
       this.showTip('Final stretch: empty the tank! Hold SHIFT');
     } else if (ahead(70) > 0.06 && grade < 0.04 && sk.energy > 45) {
       this.showTip('Steep climb ahead: a good place to sprint');
@@ -400,14 +404,15 @@ export class SkiScene extends Phaser.Scene {
     const norwayAhead = this.race
       .finalStandings()
       .filter((s) => s.competitor.nation === 'NOR' && s.rank < rank).length;
-    const verdict =
+    let verdict =
       rank === 1 ? 'You win! Sweden beats Norway!' : norwayAhead === 0 ? 'Ahead of every Norwegian!' : `${ordinal(rank)} place`;
+    if (this.race.format.id === 'xcqual') verdict = rank <= 6 ? `${ordinal(rank)}: through to the final!` : `${ordinal(rank)}: not through this time`;
     this.subText.setText(`${formatTime(time)}\n${verdict}`).setAlpha(1).setVisible(true);
     if (rank <= 3) sfx.fanfare();
     sfx.cheer();
     this.time.delayedCall(3200, () => {
       this.cameras.main.fadeOut(500, 11, 37, 69);
-      this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Results'));
+      this.cameras.main.once('camerafadeoutcomplete', () => finishSkiRace(this.scene, this.race));
     });
   }
 
@@ -424,7 +429,8 @@ export class SkiScene extends Phaser.Scene {
     const sp = sk.s;
     const h0 = this.course.heightAt(sp);
     const scroll = sp * PX_PER_M;
-    const lapPos = this.course === LAP_COURSE;
+    const lapPos = this.course !== PENALTY_COURSE;
+    const lapLength = this.lap.length;
 
     const bg = this.bgGfx.clear();
     const horizon = 430 + h0 * PX_PER_M * VEX * 0.06;
@@ -453,8 +459,8 @@ export class SkiScene extends Phaser.Scene {
     for (let k = first; k <= last; k++) {
       const r = hash(k * 3.1 + (lapPos ? 0 : 99));
       const s = k * slot + r * 6;
-      const sm = ((s % LAP_LENGTH) + LAP_LENGTH) % LAP_LENGTH;
-      if (lapPos && (sm > STADIUM_ENTRY - 30 || sm < STADIUM_EXIT + 20)) continue;
+      const sm = ((s % lapLength) + lapLength) % lapLength;
+      if (lapPos && (sm > this.lap.stadiumEntry - 30 || sm < this.lap.stadiumExit + 20)) continue;
       if (r < 0.45) continue;
       const x = sToX(s);
       const y = this.screenY(s, h0) - 10 - r * 30;
@@ -509,8 +515,8 @@ export class SkiScene extends Phaser.Scene {
       const r = hash(k * 7.7 + 1.3);
       if (r < 0.72) continue;
       const s = k * 70 + r * 30;
-      const sm = ((s % LAP_LENGTH) + LAP_LENGTH) % LAP_LENGTH;
-      if (lapPos && (sm > STADIUM_ENTRY - 60 || sm < STADIUM_EXIT + 40)) continue;
+      const sm = ((s % lapLength) + lapLength) % lapLength;
+      if (lapPos && (sm > this.lap.stadiumEntry - 60 || sm < this.lap.stadiumExit + 40)) continue;
       if (!lapPos) continue;
       const x = SKIER_X + (s - sp) * PX_PER_M * 1.35;
       drawTree(f, x, this.screenY(s, h0) + 150 + r * 40, 190 + r * 80, 0x173f30, 0.95);
@@ -523,13 +529,15 @@ export class SkiScene extends Phaser.Scene {
   }
 
   private drawStadium(g: Phaser.GameObjects.Graphics, sp: number, h0: number, sToX: (s: number) => number): void {
+    const L = this.lap.length;
+    const entry = this.lap.stadiumEntry;
     const near = (target: number) => {
       let d = target - sp;
-      d = ((d % LAP_LENGTH) + LAP_LENGTH * 1.5) % LAP_LENGTH - LAP_LENGTH / 2;
+      d = ((d % L) + L * 1.5) % L - L / 2;
       return sp + d;
     };
-    const standStart = near(STADIUM_ENTRY + 40);
-    const standEnd = near(STADIUM_ENTRY + 40) + (LAP_LENGTH - STADIUM_ENTRY - 40) + STADIUM_EXIT - 30;
+    const standStart = near(entry + 40);
+    const standEnd = near(entry + 40) + (L - entry - 40) + this.lap.stadiumExit - 30;
     const x0 = sToX(standStart);
     const x1 = sToX(standEnd);
     if (x1 > -50 && x0 < GAME_WIDTH + 50) {
@@ -560,7 +568,7 @@ export class SkiScene extends Phaser.Scene {
     }
 
     this.bannerTexts.forEach((label, i) => {
-      const s = near(STADIUM_ENTRY + 70 + i * 110);
+      const s = near(entry + 70 + i * 110);
       const x = sToX(s);
       if (x < -120 || x > GAME_WIDTH + 120) {
         label.setVisible(false);
@@ -606,8 +614,8 @@ export class SkiScene extends Phaser.Scene {
       if (this.leg.kind === 'ski' && this.leg.index === 0 && this.race.format.startInterval === 0) return { d: 0, lane };
       return null;
     }
-    if (this.course === LAP_COURSE && leg.kind === 'ski') {
-      return { d: lapDistanceAt(pos.legFraction), lane };
+    if (this.course === this.lap && leg.kind === 'ski') {
+      return { d: lapDistanceAt(this.lap, pos.legFraction), lane };
     }
     if (this.course === PENALTY_COURSE && leg.kind === 'penalty') {
       const loops = c.misses[leg.index];
@@ -651,7 +659,7 @@ export class SkiScene extends Phaser.Scene {
       const grade = this.course.gradeAt(v.s);
       const pose: SkierPose = this.countdown > 0 ? 'stand' : grade < -0.035 ? 'tuck' : 'skate';
       const phase = (this.race.globalClock / SKI_TIME_SCALE / 1.05 + v.c.bib * 0.37) % 1;
-      drawSkier(g, v.x, v.y, this.slopeAngle(v.s), phase, pose, NATIONS[v.c.nation], 0.92, 0.95);
+      drawSkier(g, v.x, v.y, this.slopeAngle(v.s), phase, pose, NATIONS[v.c.nation], 0.92, 0.95, this.race.format.rifle);
       if (!shown.has(v.c.id)) continue;
       const headY = v.y - (pose === 'tuck' ? 52 : 86);
       drawFlag(g, v.c.nation, v.x - 9, headY - 32, 18, 12);
@@ -661,7 +669,7 @@ export class SkiScene extends Phaser.Scene {
     const recentlyPushed = this.elapsed - this.lastPushAt < cycleSeconds(this.course.gradeAt(sp), this.sprinting) * 0.9;
     const pose: SkierPose = this.countdown > 0 ? 'stand' : this.tucking ? 'tuck' : 'skate';
     const phase = recentlyPushed ? this.phase : 0.25;
-    drawSkier(g, SKIER_X, SKIER_Y, this.slopeAngle(sp), phase, pose, NATIONS.SWE, 1.08);
+    drawSkier(g, SKIER_X, SKIER_Y, this.slopeAngle(sp), phase, pose, NATIONS.SWE, 1.08, 1, this.race.format.rifle);
     const headY = SKIER_Y - (pose === 'tuck' ? 56 : 92);
     g.fillStyle(0xfecc02, 1).fillTriangle(SKIER_X - 8, headY - 22, SKIER_X + 8, headY - 22, SKIER_X, headY - 12);
     if (sk.energy < 15 && Math.sin(this.elapsed * 8) > 0) {
@@ -683,10 +691,11 @@ export class SkiScene extends Phaser.Scene {
       this.distText.setText(`${Math.round(Math.min(sk.s, this.legLength) % PENALTY_LOOP_LENGTH)} / 150 m`);
     } else {
       this.lapText.setText(`LAP ${this.leg.index + 1} / ${race.format.laps} · ${race.format.name}`).setColor('#fecc02');
-      const km = (this.leg.index * LAP_LENGTH + Math.min(sk.s, LAP_LENGTH)) / 1000;
+      const L = this.lap.length;
+      const km = (this.leg.index * L + Math.min(sk.s, L)) / 1000;
       const penalty = race.timePenalty ? race.totalShootingMisses(race.player) * PENALTY_SECONDS : 0;
       this.distText.setText(
-        `${km.toFixed(2)} / ${((race.format.laps * LAP_LENGTH) / 1000).toFixed(1)} km${penalty ? `  ·  penalty +${formatTime(penalty, false)}` : ''}`,
+        `${km.toFixed(2)} / ${((race.format.laps * L) / 1000).toFixed(1)} km${penalty ? `  ·  penalty +${formatTime(penalty, false)}` : ''}`,
       );
     }
 
@@ -705,21 +714,21 @@ export class SkiScene extends Phaser.Scene {
     g.lineTo(mx + mw, my + mh);
     g.closePath();
     g.fillPath();
-    const fx = (s: number) => mx + (s / LAP_LENGTH) * mw;
+    const fx = (s: number) => mx + (s / this.lap.length) * mw;
     for (const c of race.competitors) {
       if (c.isPlayer) continue;
       const pos = race.positionOf(c);
       if (!pos.started || pos.finished) continue;
       const leg = race.legs[pos.legIndex];
       if (leg.kind !== 'ski') continue;
-      const d = lapDistanceAt(pos.legFraction);
-      g.fillStyle(NATIONS[c.nation].suit, 1).fillCircle(fx(d), py(LAP_COURSE.heightAt(d)), 3.5);
-      g.lineStyle(1, 0xffffff, 0.8).strokeCircle(fx(d), py(LAP_COURSE.heightAt(d)), 3.5);
+      const d = lapDistanceAt(this.lap, pos.legFraction);
+      g.fillStyle(NATIONS[c.nation].suit, 1).fillCircle(fx(d), py(this.lap.heightAt(d)), 3.5);
+      g.lineStyle(1, 0xffffff, 0.8).strokeCircle(fx(d), py(this.lap.heightAt(d)), 3.5);
     }
-    g.fillStyle(0xd8e3f0, 1).fillRect(fx(LAP_LENGTH) - 3, my + 4, 3, mh - 6);
+    g.fillStyle(0xd8e3f0, 1).fillRect(fx(this.lap.length) - 3, my + 4, 3, mh - 6);
     if (this.leg.kind === 'ski') {
-      const px = fx(Math.min(sk.s, LAP_LENGTH));
-      const pyy = py(LAP_COURSE.heightAt(sk.s));
+      const px = fx(Math.min(sk.s, this.lap.length));
+      const pyy = py(this.lap.heightAt(sk.s));
       g.fillStyle(0xfecc02, 1).fillCircle(px, pyy, 6);
       g.lineStyle(2, 0x0b2545, 1).strokeCircle(px, pyy, 6);
     }

@@ -1,9 +1,10 @@
 import { DEFAULT_PLAYER_NAME } from './config';
 import type { NationCode } from './data/nations';
+import { EVENTS, type EventId } from './events/events';
 import type { DifficultyId, FormatId, Stance } from './race/race';
 
 const PREFIX = 'julympics.';
-const MAX_HISTORY = 300;
+const MAX_HISTORY = 400;
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -22,13 +23,24 @@ function write(key: string, value: unknown): void {
   }
 }
 
+function remove(key: string): void {
+  try {
+    localStorage.removeItem(PREFIX + key);
+  } catch {
+    return;
+  }
+}
+
+export type MenuChoice = EventId | 'julympics';
+
 export interface Settings {
+  choice: MenuChoice;
   format: FormatId;
   difficulty: DifficultyId;
   name: string;
 }
 
-const DEFAULT_SETTINGS: Settings = { format: 'sprint', difficulty: 'training', name: DEFAULT_PLAYER_NAME };
+const DEFAULT_SETTINGS: Settings = { choice: 'julympics', format: 'sprint', difficulty: 'training', name: DEFAULT_PLAYER_NAME };
 
 export function loadSettings(): Settings {
   const stored = read<Partial<Settings>>('settings', {});
@@ -41,41 +53,93 @@ export function saveSettings(settings: Settings): void {
   write('settings', settings);
 }
 
-export interface RaceRecord {
+export interface ResultRecord {
   date: string;
   name: string;
-  format: FormatId;
+  event: EventId;
+  variant: string;
   difficulty: DifficultyId;
   rank: number;
   field: number;
-  time: number;
+  score: number;
+  dnf?: boolean;
   misses: number[];
   winner: string;
   winnerNation: NationCode;
   norwayBeaten: boolean;
+  championship?: boolean;
 }
 
-export function loadHistory(): RaceRecord[] {
-  return read<RaceRecord[]>('history', []);
+type StoredRecord = Partial<ResultRecord> & { format?: FormatId; time?: number };
+
+export function loadHistory(): ResultRecord[] {
+  return read<StoredRecord[]>('history', []).map((r) => ({
+    date: r.date ?? new Date(0).toISOString(),
+    name: r.name ?? DEFAULT_PLAYER_NAME,
+    event: r.event ?? 'biathlon',
+    variant: r.variant ?? r.format ?? 'sprint',
+    difficulty: r.difficulty ?? 'training',
+    rank: r.rank ?? 0,
+    field: r.field ?? 0,
+    score: r.score ?? r.time ?? 0,
+    dnf: r.dnf,
+    misses: r.misses ?? [],
+    winner: r.winner ?? '',
+    winnerNation: r.winnerNation ?? 'NOR',
+    norwayBeaten: r.norwayBeaten ?? false,
+    championship: r.championship,
+  }));
 }
 
-export function addRecord(record: RaceRecord): void {
+export function addRecord(record: ResultRecord): void {
   const history = loadHistory();
   history.push(record);
   write('history', history.slice(-MAX_HISTORY));
 }
 
 export interface Best {
-  time: number;
+  score: number;
   rank: number;
-  timeHolder: string;
+  holder: string;
 }
 
-export function bestFor(format: FormatId, difficulty: DifficultyId, history = loadHistory()): Best | null {
-  const races = history.filter((r) => r.format === format && r.difficulty === difficulty);
+export function bestFor(event: EventId, variant: string, difficulty: DifficultyId, history = loadHistory()): Best | null {
+  const races = history.filter((r) => r.event === event && r.variant === variant && r.difficulty === difficulty && !r.dnf);
   if (races.length === 0) return null;
-  const fastest = races.reduce((a, b) => (b.time < a.time ? b : a));
-  return { time: fastest.time, rank: Math.min(...races.map((r) => r.rank)), timeHolder: fastest.name };
+  const higher = EVENTS[event].unit === 'points';
+  const top = races.reduce((a, b) => ((higher ? b.score > a.score : b.score < a.score) ? b : a));
+  return { score: top.score, rank: Math.min(...races.map((r) => r.rank)), holder: top.name };
+}
+
+export interface ChampionshipRecord {
+  date: string;
+  name: string;
+  difficulty: DifficultyId;
+  rank: number;
+  points: number;
+  field: number;
+  winner: string;
+  winnerNation: NationCode;
+}
+
+export function loadChampionships(): ChampionshipRecord[] {
+  return read<ChampionshipRecord[]>('championships', []);
+}
+
+export function addChampionship(record: ChampionshipRecord): void {
+  write('championships', [...loadChampionships(), record].slice(-100));
+}
+
+export function readSaved<T>(key: string): T | null {
+  return read<T | null>(key, null);
+}
+
+export function writeSaved(key: string, value: unknown): void {
+  write(key, value);
+}
+
+export function clearSaved(key: string): void {
+  remove(key);
 }
 
 export type PracticeStats = Record<Stance, { shots: number; hits: number; cleanBouts: number; bouts: number }>;

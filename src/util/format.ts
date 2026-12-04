@@ -25,3 +25,12 @@ export function ordinal(n: number): string {
       return `${n}th`;
   }
 }
+
+export function shortTime(seconds: number): string {
+  if (seconds >= 120) return formatTime(seconds);
+  const total = Math.round(Math.max(0, seconds) * 100);
+  const m = Math.floor(total / 6000);
+  const sec = Math.floor((total % 6000) / 100);
+  const hundredths = (total % 100).toString().padStart(2, '0');
+  return m ? `${m}:${sec.toString().padStart(2, '0')}.${hundredths}` : `${sec}.${hundredths}`;
+}

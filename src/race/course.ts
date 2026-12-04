@@ -6,6 +6,8 @@ export interface CourseSign {
 export interface Course {
   length: number;
   loop: boolean;
+  stadiumExit: number;
+  stadiumEntry: number;
   heightAt(s: number): number;
   gradeAt(s: number): number;
   signs: CourseSign[];
@@ -32,7 +34,7 @@ export const PENALTY_LOOP_LENGTH = 150;
 export const STADIUM_EXIT = 200;
 export const STADIUM_ENTRY = 2250;
 
-function buildCourse(segments: Segment[], loop: boolean, signs: CourseSign[]): Course {
+function buildCourse(segments: Segment[], loop: boolean, signs: CourseSign[], stadium: [number, number] = [0, 0]): Course {
   const length = segments.reduce((sum, [len]) => sum + len, 0);
   const raw = new Float32Array(length + 1);
   let s = 0;
@@ -77,6 +79,8 @@ function buildCourse(segments: Segment[], loop: boolean, signs: CourseSign[]): C
   return {
     length,
     loop,
+    stadiumExit: stadium[0],
+    stadiumEntry: stadium[1],
     heightAt: (x) => {
       if (loop) {
         const laps = Math.floor(x / length);
@@ -98,7 +102,30 @@ export const LAP_COURSE = buildCourse(LAP_SEGMENTS, true, [
   { s: 1550, label: 'Pepparkaksbacken' },
   { s: 2000, label: '2.0 km' },
   { s: STADIUM_ENTRY, label: 'Stadium' },
-]);
+], [STADIUM_EXIT, STADIUM_ENTRY]);
+
+export const SPRINT_COURSE = buildCourse(
+  [
+    [150, 0],
+    [180, 0.07],
+    [100, 0.02],
+    [200, -0.065],
+    [150, 0.05],
+    [120, 0],
+    [200, -0.05],
+    [100, 0.03],
+    [200, 0],
+  ],
+  true,
+  [
+    { s: 160, label: 'Stadium exit' },
+    { s: 230, label: 'Julbacken' },
+    { s: 700, label: '0.7 km' },
+    { s: 1000, label: '1.0 km' },
+    { s: 1200, label: 'Final straight' },
+  ],
+  [150, 1200],
+);
 
 export const PENALTY_COURSE = buildCourse(
   [

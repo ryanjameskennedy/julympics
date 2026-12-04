@@ -1,11 +1,13 @@
 import { DEFAULT_PLAYER_NAME, PLAYER_NATION } from '../config';
 import { CPU_ATHLETES, type AthleteProfile } from '../data/athletes';
 import type { NationCode } from '../data/nations';
-import { LAP_LENGTH, PENALTY_LOOP_LENGTH } from './course';
+import { gauss, shuffle } from '../util/random';
+import { LAP_COURSE, PENALTY_LOOP_LENGTH, SPRINT_COURSE, type Course } from './course';
+import { referenceLapSeconds } from './pace';
 import { newSkier, type SkierState } from './physics';
 
 export type Stance = 'prone' | 'standing';
-export type FormatId = 'sprint' | 'individual' | 'mass' | 'timetrial';
+export type FormatId = 'sprint' | 'individual' | 'mass' | 'timetrial' | 'xcqual' | 'xcfinal';
 export type DifficultyId = 'training' | 'worldcup' | 'olympics';
 export type LegKind = 'ski' | 'range' | 'penalty';
 
@@ -18,6 +20,9 @@ export interface FormatDef {
   startInterval: number;
   penalty: 'loop' | 'time';
   blurb: string;
+  course: Course;
+  rifle: boolean;
+  xc: boolean;
 }
 
 export const PENALTY_SECONDS = 45;
@@ -40,6 +45,9 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     startInterval: 30,
     penalty: 'loop',
     blurb: '3 laps · prone + standing · interval start · 150 m loop per miss',
+    course: LAP_COURSE,
+    rifle: true,
+    xc: false,
   },
   individual: {
     id: 'individual',
@@ -50,6 +58,9 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     startInterval: 30,
     penalty: 'time',
     blurb: `5 laps · 4 shootings · interval start · +${PENALTY_SECONDS} s per miss`,
+    course: LAP_COURSE,
+    rifle: true,
+    xc: false,
   },
   mass: {
     id: 'mass',
@@ -60,6 +71,9 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     startInterval: 0,
     penalty: 'loop',
     blurb: '5 laps · 4 shootings · everyone starts together · 150 m loop per miss',
+    course: LAP_COURSE,
+    rifle: true,
+    xc: false,
   },
   timetrial: {
     id: 'timetrial',
@@ -70,8 +84,39 @@ export const FORMATS: Record<FormatId, FormatDef> = {
     startInterval: 30,
     penalty: 'loop',
     blurb: '1 lap, no shooting · pure skiing against the clock',
+    course: LAP_COURSE,
+    rifle: true,
+    xc: false,
+  },
+  xcqual: {
+    id: 'xcqual',
+    name: 'Sprint Qualification',
+    short: 'Qualification',
+    laps: 1,
+    stages: [],
+    startInterval: 15,
+    penalty: 'loop',
+    blurb: '1.4 km against the clock · top 6 reach the final',
+    course: SPRINT_COURSE,
+    rifle: false,
+    xc: true,
+  },
+  xcfinal: {
+    id: 'xcfinal',
+    name: 'Sprint Final',
+    short: 'Final',
+    laps: 1,
+    stages: [],
+    startInterval: 0,
+    penalty: 'loop',
+    blurb: 'Six skiers, mass start, first to the line wins',
+    course: SPRINT_COURSE,
+    rifle: false,
+    xc: true,
   },
 };
+
+export const BIATHLON_FORMATS: FormatId[] = ['sprint', 'individual', 'mass', 'timetrial'];
 
 export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   training: { id: 'training', name: 'Training', blurb: 'Relaxed rivals', lapFactor: 1.06, accuracy: -0.05 },
@@ -113,21 +158,6 @@ export interface Standing {
 const BASE_LAP = 385;
 const SHOTS_PER_STAGE = 5;
 
-function gauss(): number {
-  const u = 1 - Math.random();
-  const v = Math.random();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
-
-function shuffle<T>(items: T[]): T[] {
-  const a = [...items];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 export function buildLegs(format: FormatDef): Leg[] {
   const legs: Leg[] = [];
   for (let lap = 0; lap < format.laps; lap++) {
@@ -140,8 +170,8 @@ export function buildLegs(format: FormatDef): Leg[] {
   return legs;
 }
 
-export function penaltyLoopSeconds(lapSeconds: number): number {
-  return PENALTY_LOOP_LENGTH / (LAP_LENGTH / lapSeconds) + 1;
+export function penaltyLoopSeconds(lapSeconds: number, course: Course): number {
+  return PENALTY_LOOP_LENGTH / (course.length / lapSeconds) + 1;
 }
 
 function planCpu(
@@ -150,14 +180,16 @@ function planCpu(
   legs: Leg[],
   difficulty: DifficultyDef,
 ): { legTimes: number[]; misses: number[] } {
-  const baseLap = BASE_LAP * (1 + (95 - profile.ski) * 0.006) * difficulty.lapFactor;
+  const courseScale = referenceLapSeconds(format.course) / referenceLapSeconds(LAP_COURSE);
+  const ski = format.xc ? profile.skills.xc : profile.ski;
+  const baseLap = BASE_LAP * courseScale * (1 + (95 - ski) * 0.006) * difficulty.lapFactor;
   const spread = 0.012 * (1.6 - profile.consistency);
   const legTimes: number[] = [];
   const misses: number[] = [];
   let lastLap = baseLap;
   for (const leg of legs) {
     if (leg.kind === 'ski') {
-      lastLap = baseLap * (1 + leg.index * 0.003) * (1 + gauss() * spread) + (leg.index === 0 ? 4 : 0);
+      lastLap = baseLap * (1 + leg.index * 0.003) * (1 + gauss() * spread) + (leg.index === 0 ? 4 * courseScale : 0);
       legTimes.push(lastLap);
     } else if (leg.kind === 'range') {
       const standing = leg.stance === 'standing';
@@ -169,10 +201,15 @@ function planCpu(
     } else if (format.penalty === 'time') {
       legTimes.push(misses[leg.index] * PENALTY_SECONDS);
     } else {
-      legTimes.push(misses[leg.index] * penaltyLoopSeconds(lastLap));
+      legTimes.push(misses[leg.index] * penaltyLoopSeconds(lastLap, format.course));
     }
   }
   return { legTimes, misses };
+}
+
+export interface RaceOptions {
+  entrants?: string[];
+  playerSlot?: number;
 }
 
 export class Race {
@@ -185,13 +222,14 @@ export class Race {
   legIndex = 0;
   globalClock: number;
 
-  constructor(formatId: FormatId, difficultyId: DifficultyId, playerName: string) {
+  constructor(formatId: FormatId, difficultyId: DifficultyId, playerName: string, opts: RaceOptions = {}) {
     this.format = FORMATS[formatId];
     this.difficulty = DIFFICULTIES[difficultyId];
     this.legs = buildLegs(this.format);
     this.skier = newSkier();
 
-    const cpus: Competitor[] = CPU_ATHLETES.map((profile) => ({
+    const pool = opts.entrants ? opts.entrants.map((id) => CPU_ATHLETES.find((a) => a.id === id)!) : CPU_ATHLETES;
+    const cpus: Competitor[] = pool.map((profile) => ({
       id: profile.id,
       name: profile.name,
       nation: profile.nation,
@@ -211,8 +249,8 @@ export class Race {
       misses: [],
     };
 
-    const order = shuffle(cpus);
-    order.splice(Math.min(7, order.length), 0, this.player);
+    const order = opts.entrants ? cpus : shuffle(cpus);
+    order.splice(Math.min(opts.playerSlot ?? 7, order.length), 0, this.player);
     order.forEach((c, i) => {
       c.bib = i + 1;
       c.startOffset = i * this.format.startInterval;
@@ -290,8 +328,8 @@ export class Race {
 
 let current: Race | null = null;
 
-export function startRace(formatId: FormatId, difficultyId: DifficultyId, playerName: string): Race {
-  current = new Race(formatId, difficultyId, playerName);
+export function startRace(formatId: FormatId, difficultyId: DifficultyId, playerName: string, opts: RaceOptions = {}): Race {
+  current = new Race(formatId, difficultyId, playerName, opts);
   return current;
 }
 

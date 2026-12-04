@@ -2,13 +2,17 @@ import Phaser from 'phaser';
 import { isMuted, toggleMute, unlockAudio } from '../audio/sfx';
 import { DEFAULT_PLAYER_NAME, FONT, GAME_HEIGHT, GAME_WIDTH, GREETING, SUBTITLE } from '../config';
 import { NATIONS } from '../data/nations';
-import { DIFFICULTIES, FORMATS, startRace, type DifficultyId, type FormatId } from '../race/race';
-import { bestFor, loadSettings, saveSettings } from '../storage';
+import { EVENTS, JULYMPICS_ORDER, MENU_ORDER } from '../events/events';
+import { launchEvent } from '../events/launch';
+import { formatScore } from '../events/sheet';
+import { BIATHLON_FORMATS, DIFFICULTIES, FORMATS, type DifficultyId, type FormatId } from '../race/race';
+import { eventsDone, loadChampionship, newChampionship, nextEvent, overallStandings, setSession } from '../session';
+import { bestFor, loadSettings, saveSettings, type MenuChoice } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, Snowfall } from '../ui/scenery';
 import { drawSkier } from '../ui/skier';
 import { button, text, type Button } from '../ui/widgets';
-import { formatTime, ordinal } from '../util/format';
+import { ordinal } from '../util/format';
 import type { RangeSceneData } from './RangeScene';
 
 const INPUT_STYLE = [
@@ -24,18 +28,35 @@ const INPUT_STYLE = [
   'outline: none',
 ].join(';');
 
+const CHOICES: MenuChoice[] = ['julympics', ...MENU_ORDER];
+
+function choiceName(choice: MenuChoice): string {
+  return choice === 'julympics' ? 'Julympics' : EVENTS[choice].name;
+}
+
+function choiceShort(choice: MenuChoice): string {
+  return choice === 'julympics' ? '★ Julympics' : EVENTS[choice].short;
+}
+
 export class MenuScene extends Phaser.Scene {
   private snow!: Snowfall;
   private snowGfx!: Phaser.GameObjects.Graphics;
+  private choice: MenuChoice = 'julympics';
   private format: FormatId = 'sprint';
   private difficulty: DifficultyId = 'training';
   private playerName = DEFAULT_PLAYER_NAME;
+  private choiceButtons: Partial<Record<MenuChoice, Button>> = {};
   private formatButtons: Partial<Record<FormatId, Button>> = {};
   private difficultyButtons: Partial<Record<DifficultyId, Button>> = {};
-  private bestText!: Phaser.GameObjects.Text;
+  private titleText!: Phaser.GameObjects.Text;
   private blurbText!: Phaser.GameObjects.Text;
+  private detailText!: Phaser.GameObjects.Text;
+  private bestText!: Phaser.GameObjects.Text;
   private nameLabel!: Phaser.GameObjects.Text;
   private nameInput!: HTMLInputElement;
+  private startButton!: Button;
+  private extraButton!: Button;
+  private confirmReset = false;
   private help: Phaser.GameObjects.Container | null = null;
   private muteText!: Phaser.GameObjects.Text;
   private elapsed = 0;
@@ -46,11 +67,14 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     const settings = loadSettings();
-    this.format = FORMATS[settings.format] ? settings.format : 'sprint';
+    this.choice = CHOICES.includes(settings.choice) ? settings.choice : 'julympics';
+    this.format = BIATHLON_FORMATS.includes(settings.format) ? settings.format : 'sprint';
     this.difficulty = DIFFICULTIES[settings.difficulty] ? settings.difficulty : 'training';
     this.playerName = settings.name;
+    this.choiceButtons = {};
     this.formatButtons = {};
     this.difficultyButtons = {};
+    this.confirmReset = false;
     this.help = null;
     this.input.setDefaultCursor('default');
     this.input.keyboard?.clearCaptures();
@@ -71,49 +95,51 @@ export class MenuScene extends Phaser.Scene {
     drawFlag(figures, 'NOR', 1185, 500, 54, 39);
     figures.lineStyle(3, 0x5a5a5a).lineBetween(1185, 500, 1185, 560);
     text(this, 1145, 682, 'THE TEAM TO BEAT', 16, '#9b1026').setOrigin(0.5);
-    text(this, GAME_WIDTH / 2, 652, GREETING, 28, '#0b2545').setOrigin(0.5);
+    text(this, GAME_WIDTH / 2, 662, GREETING, 28, '#0b2545').setOrigin(0.5);
 
     this.snowGfx = this.add.graphics();
     this.snow = new Snowfall(110);
 
-    text(this, GAME_WIDTH / 2, 76, 'JULYMPICS', 96, '#ffffff', {
+    text(this, GAME_WIDTH / 2, 70, 'JULYMPICS', 92, '#ffffff', {
       stroke: '#0b2545',
       strokeThickness: 10,
       shadow: { offsetX: 0, offsetY: 6, color: '#0b2545', blur: 0, fill: true, stroke: true },
     }).setOrigin(0.5);
-    text(this, GAME_WIDTH / 2, 146, SUBTITLE, 30, '#fecc02', { stroke: '#0b2545', strokeThickness: 6 }).setOrigin(0.5);
+    text(this, GAME_WIDTH / 2, 136, SUBTITLE, 28, '#fecc02', { stroke: '#0b2545', strokeThickness: 6 }).setOrigin(0.5);
 
     const panel = this.add.graphics();
-    panel.fillStyle(0x0b2545, 0.88).fillRoundedRect(250, 180, 780, 420, 18);
-    panel.lineStyle(2, 0xfecc02, 0.7).strokeRoundedRect(250, 180, 780, 420, 18);
-    panel.fillStyle(0xffffff, 1).fillCircle(300, 216, 17);
-    panel.fillStyle(0x111111, 1).fillCircle(300, 216, 12);
-    panel.fillStyle(0xffffff, 1).fillCircle(300, 216, 4.5);
-    text(this, 328, 197, 'BIATHLON', 32, '#ffffff');
+    panel.fillStyle(0x0b2545, 0.9).fillRoundedRect(250, 166, 780, 456, 18);
+    panel.lineStyle(2, 0xfecc02, 0.7).strokeRoundedRect(250, 166, 780, 456, 18);
+    this.titleText = text(this, 284, 184, '', 30, '#ffffff');
+    text(this, 742, 202, 'Athlete', 16, '#9fb8d6').setOrigin(1, 0.5);
+    this.buildNameInput(880, 202);
 
-    text(this, 742, 216, 'Athlete', 16, '#9fb8d6').setOrigin(1, 0.5);
-    this.buildNameInput(880, 216);
-
-    text(this, 284, 254, 'Competition', 16, '#9fb8d6');
-    (Object.keys(FORMATS) as FormatId[]).forEach((id, i) => {
-      this.formatButtons[id] = button(this, 640 + (i - 1.5) * 182, 296, 172, 44, FORMATS[id].short, () => this.setFormat(id), {
-        size: 18,
+    CHOICES.forEach((id, i) => {
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      this.choiceButtons[id] = button(this, 640 + (col - 1.5) * 186, 254 + row * 46, 176, 40, choiceShort(id), () => this.setChoice(id), {
+        size: 17,
       });
     });
-    this.blurbText = text(this, 640, 334, '', 15, '#c9d9ea').setOrigin(0.5);
+    this.blurbText = text(this, 640, 336, '', 15, '#c9d9ea', { align: 'center' }).setOrigin(0.5);
 
-    text(this, 284, 360, 'Rivals', 16, '#9fb8d6');
+    BIATHLON_FORMATS.forEach((id, i) => {
+      this.formatButtons[id] = button(this, 640 + (i - 1.5) * 182, 374, 172, 36, FORMATS[id].short, () => this.setFormat(id), { size: 16 });
+    });
+    this.detailText = text(this, 640, 374, '', 15, '#e6eef7', { align: 'center', fontStyle: 'normal', lineSpacing: 2, wordWrap: { width: 740 } }).setOrigin(0.5);
+
+    text(this, 284, 402, 'Rivals', 15, '#9fb8d6');
     (Object.keys(DIFFICULTIES) as DifficultyId[]).forEach((id, j) => {
-      this.difficultyButtons[id] = button(this, 640 + (j - 1) * 182, 400, 172, 44, DIFFICULTIES[id].name, () => this.setDifficulty(id), {
+      this.difficultyButtons[id] = button(this, 640 + (j - 1) * 182, 438, 172, 40, DIFFICULTIES[id].name, () => this.setDifficulty(id), {
         size: 18,
       });
     });
-    this.bestText = text(this, 640, 440, '', 16, '#fecc02').setOrigin(0.5);
+    this.bestText = text(this, 640, 476, '', 15, '#fecc02', { align: 'center' }).setOrigin(0.5);
 
-    button(this, 525, 496, 330, 56, 'START RACE', () => this.start(), { size: 26, primary: true });
-    button(this, 820, 496, 230, 56, 'Shooting practice', () => this.practice(), { size: 19 });
-    button(this, 525, 562, 160, 42, 'Records', () => this.goTo('Records'), { size: 17 });
-    button(this, 700, 562, 160, 42, 'How to play', () => this.toggleHelp(true), { size: 17 });
+    this.startButton = button(this, 525, 528, 330, 54, '', () => this.start(), { size: 24, primary: true });
+    this.extraButton = button(this, 820, 528, 230, 54, '', () => this.extra(), { size: 18 });
+    button(this, 525, 588, 160, 40, 'Records', () => this.goTo('Records'), { size: 17 });
+    button(this, 700, 588, 160, 40, 'How to play', () => this.toggleHelp(true), { size: 17 });
 
     this.muteText = text(this, GAME_WIDTH - 16, 16, '', 14, '#0b2545').setOrigin(1, 0);
     this.updateMuteText();
@@ -170,6 +196,12 @@ export class MenuScene extends Phaser.Scene {
     this.muteText.setText(isMuted() ? 'Sound off (M)' : 'Sound on (M)');
   }
 
+  private setChoice(id: MenuChoice): void {
+    this.choice = id;
+    this.confirmReset = false;
+    this.refresh();
+  }
+
   private setFormat(id: FormatId): void {
     this.format = id;
     this.refresh();
@@ -180,19 +212,61 @@ export class MenuScene extends Phaser.Scene {
     this.refresh();
   }
 
+  private savedChampionship() {
+    const c = loadChampionship();
+    return c && nextEvent(c) ? c : null;
+  }
+
   private refresh(): void {
-    for (const [id, b] of Object.entries(this.formatButtons)) b.setSelected(id === this.format);
+    for (const [id, b] of Object.entries(this.choiceButtons)) b.setSelected(id === this.choice);
+    for (const [id, b] of Object.entries(this.formatButtons)) {
+      b.setSelected(id === this.format);
+      b.setVisible(this.choice === 'biathlon');
+    }
     for (const [id, b] of Object.entries(this.difficultyButtons)) b.setSelected(id === this.difficulty);
-    const f = FORMATS[this.format];
-    this.blurbText.setText(`${f.name}: ${f.blurb}`);
-    const best = bestFor(this.format, this.difficulty);
-    this.bestText.setText(
-      best === null
-        ? `${DIFFICULTIES[this.difficulty].blurb}. No result yet. Go get them!`
-        : `${DIFFICULTIES[this.difficulty].blurb} · personal best ${formatTime(best.time)} · best finish ${ordinal(best.rank)}`,
-    );
+    this.titleText.setText(choiceName(this.choice).toUpperCase());
+    const rivals = DIFFICULTIES[this.difficulty].blurb;
+
+    if (this.choice === 'julympics') {
+      const saved = this.savedChampionship();
+      this.blurbText.setText('Seven events in a row, World Cup points for every place · the Biathlon Sprint is the finale');
+      if (saved) {
+        const me = overallStandings(saved).find((s) => s.entrant.isPlayer)!;
+        const done = eventsDone(saved);
+        this.detailText.setText(
+          done
+            ? `Saved: ${saved.name}, ${DIFFICULTIES[saved.difficulty].name} · ${ordinal(me.rank)} after ${done} of ${JULYMPICS_ORDER.length} · next up: ${EVENTS[nextEvent(saved)!].short}`
+            : `Saved: ${saved.name}, ${DIFFICULTIES[saved.difficulty].name} · first up: ${EVENTS[nextEvent(saved)!].short}`,
+        );
+      } else {
+        this.detailText.setText(JULYMPICS_ORDER.map((e) => EVENTS[e].short).join('  ›  '));
+      }
+      this.startButton.label.setText(saved ? 'CONTINUE' : 'START JULYMPICS');
+      this.extraButton.label.setText(this.confirmReset ? 'Sure? Click again' : 'Start over');
+      this.extraButton.setVisible(!!saved);
+      this.bestText.setText(saved ? 'Start over to change the athlete or the rivals' : rivals);
+    } else {
+      const def = EVENTS[this.choice];
+      this.blurbText.setText(def.blurb);
+      if (this.choice === 'biathlon') {
+        this.detailText.setText('');
+        this.blurbText.setText(`${FORMATS[this.format].name}: ${FORMATS[this.format].blurb}`);
+      } else {
+        this.detailText.setText(def.controls[0]);
+      }
+      this.startButton.label.setText('START EVENT');
+      this.extraButton.label.setText('Shooting practice');
+      this.extraButton.setVisible(this.choice === 'biathlon');
+      const variant = this.choice === 'biathlon' ? this.format : this.choice;
+      const best = bestFor(this.choice, variant, this.difficulty);
+      this.bestText.setText(
+        best === null
+          ? `${rivals}. No result yet. Go get them!`
+          : `${rivals} · personal best ${formatScore(this.choice, best.score)} · best finish ${ordinal(best.rank)}`,
+      );
+    }
     this.nameLabel.setText(this.playerName.split(' ')[0].toUpperCase());
-    saveSettings({ format: this.format, difficulty: this.difficulty, name: this.playerName });
+    saveSettings({ choice: this.choice, format: this.format, difficulty: this.difficulty, name: this.playerName });
   }
 
   private buildHelp(): Phaser.GameObjects.Container {
@@ -202,65 +276,74 @@ export class MenuScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(0x0b2545, 0.97).fillRoundedRect(140, 50, 1000, 620, 18);
     g.lineStyle(2, 0xfecc02, 0.8).strokeRoundedRect(140, 50, 1000, 620, 18);
-    const title = text(this, 640, 90, 'How to race', 34, '#ffffff').setOrigin(0.5);
-    const style = { lineSpacing: 6, fontStyle: 'normal' };
-    const ski = text(
-      this,
-      190,
-      135,
-      [
-        'SKIING',
-        '',
-        'A / ←  and  D / →   Push left, push right',
-        '   Press each side as the marker reaches it.',
-        '   Green zones = perfect timing = more speed.',
-        '   Mashing or pushing twice = stumble.',
-        '',
-        'Hold SHIFT   Sprint: faster rhythm, more power,',
-        '   but it burns energy fast.',
-        '',
-        'Hold S / ↓   Tuck on downhills: less drag,',
-        '   and you recover energy.',
-        '',
-        'Low energy = weak pushes. Arrive at the',
-        'range sprinting and your heart rate',
-        'will make the rifle shake.',
-      ].join('\n'),
-      18,
-      '#e6eef7',
-      style,
-    );
-    const shoot = text(
-      this,
-      660,
-      135,
-      [
-        'SHOOTING',
-        '',
-        'Mouse   Aim. The sight moves with your',
-        '   breathing, heartbeat and body sway.',
-        '',
-        'Hold SPACE or RIGHT MOUSE   Hold breath:',
-        '   the sight settles after a moment.',
-        '   Hold too long and you start to shake.',
-        '',
-        'Click   Fire. 5 shots, 5 targets.',
-        '',
-        'Prone: small hit zone (inner ring), steady.',
-        'Standing: whole black disc, more sway.',
-        'Watch the wind flag: it pushes your shots.',
-        '',
-        'Each miss costs a 150 m penalty loop',
-        '(or 45 s in the Individual).',
-      ].join('\n'),
-      18,
-      '#e6eef7',
-      style,
-    );
-    const footer = text(this, 640, 572, 'Esc or P pauses a race (resume, restart or quit) · M toggles sound', 16, '#9fb8d6').setOrigin(0.5);
+    const title = text(this, 640, 90, `How to play: ${choiceName(this.choice)}`, 32, '#ffffff').setOrigin(0.5);
+    const style = { lineSpacing: 6, fontStyle: 'normal', wordWrap: { width: 900 } };
+    const [left, right] = this.helpText();
+    const body = right
+      ? [text(this, 190, 135, left, 18, '#e6eef7', { ...style, wordWrap: { width: 440 } }), text(this, 660, 135, right, 18, '#e6eef7', { ...style, wordWrap: { width: 440 } })]
+      : [text(this, 190, 135, left, 18, '#e6eef7', style)];
+    const footer = text(this, 640, 572, 'Esc or P pauses an event (resume, restart or quit) · M toggles sound', 16, '#9fb8d6').setOrigin(0.5);
     const close = button(this, 640, 622, 200, 46, 'Got it', () => this.toggleHelp(false), { primary: true });
-    c.add([shade, g, title, ski, shoot, footer, close.bg, close.label]);
+    c.add([shade, g, title, ...body, footer, close.bg, close.label]);
     return c;
+  }
+
+  private helpText(): [string, string?] {
+    if (this.choice === 'biathlon') {
+      return [
+        [
+          'SKIING',
+          '',
+          'A / ←  and  D / →   Push left, push right',
+          '   Press each side as the marker reaches it.',
+          '   Green zones = perfect timing = more speed.',
+          '   Mashing or pushing twice = stumble.',
+          '',
+          'Hold SHIFT   Sprint: faster rhythm, more power,',
+          '   but it burns energy fast.',
+          '',
+          'Hold S / ↓   Tuck on downhills: less drag,',
+          '   and you recover energy.',
+          '',
+          'Low energy = weak pushes. Arrive at the range',
+          'sprinting and your heart rate will make the',
+          'rifle shake.',
+        ].join('\n'),
+        [
+          'SHOOTING',
+          '',
+          'Mouse   Aim. The sight moves with your',
+          '   breathing, heartbeat and body sway.',
+          '',
+          'Hold SPACE or RIGHT MOUSE   Hold breath:',
+          '   the sight settles after a moment.',
+          '   Hold too long and you start to shake.',
+          '',
+          'Click   Fire. 5 shots, 5 targets.',
+          '',
+          'Prone: small hit zone (inner ring), steady.',
+          'Standing: whole black disc, more sway.',
+          'Watch the wind flags and gauge: wind pushes your shots.',
+          '',
+          'Each miss costs a 150 m penalty loop',
+          '(or 45 s in the Individual).',
+        ].join('\n'),
+      ];
+    }
+    if (this.choice === 'julympics') {
+      return [
+        [
+          'Seven events back to back against the same rivals. Every event pays World Cup points:',
+          '100 for a win, then 80, 60, 50, 45, 40, 36, 32, 29, 26… The most points after the Biathlon Sprint wins the Julympics.',
+          '',
+          ...JULYMPICS_ORDER.map((e, i) => `${i + 1}.  ${EVENTS[e].name}: ${EVENTS[e].controls[0]}`),
+          '',
+          'Progress is saved after every event, so you can stop and continue later.',
+        ].join('\n'),
+      ];
+    }
+    const def = EVENTS[this.choice];
+    return [[def.blurb, '', ...def.controls.map((l) => `•  ${l}`)].join('\n')];
   }
 
   private toggleHelp(show: boolean): void {
@@ -277,17 +360,42 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start(key);
   }
 
-  private practice(): void {
+  private extra(): void {
     if (this.help) return;
-    unlockAudio();
-    this.registry.set('practiceSession', { shots: 0, hits: 0 });
-    this.scene.start('Range', { practice: { stance: 'prone', hr: 150 } } satisfies RangeSceneData);
+    if (this.choice === 'biathlon') {
+      unlockAudio();
+      this.registry.set('practiceSession', { shots: 0, hits: 0 });
+      this.scene.start('Range', { practice: { stance: 'prone', hr: 150 } } satisfies RangeSceneData);
+    } else if (this.choice === 'julympics') {
+      if (!this.confirmReset) {
+        this.confirmReset = true;
+        this.refresh();
+        return;
+      }
+      this.startChampionship();
+    }
+  }
+
+  private startChampionship(): void {
+    const c = newChampionship(this.playerName, this.difficulty);
+    setSession({ name: c.name, difficulty: c.difficulty, championship: true });
+    launchEvent(this.scene, JULYMPICS_ORDER[0]);
   }
 
   private start(): void {
     if (this.help) return;
     unlockAudio();
-    startRace(this.format, this.difficulty, this.playerName);
-    this.scene.start('Ski');
+    if (this.choice === 'julympics') {
+      const saved = this.savedChampionship();
+      if (!saved) this.startChampionship();
+      else if (eventsDone(saved) > 0) this.scene.start('Standings');
+      else {
+        setSession({ name: saved.name, difficulty: saved.difficulty, championship: true });
+        launchEvent(this.scene, nextEvent(saved)!);
+      }
+      return;
+    }
+    setSession({ name: this.playerName, difficulty: this.difficulty, championship: false });
+    launchEvent(this.scene, this.choice, this.choice === 'biathlon' ? this.format : undefined);
   }
 }
