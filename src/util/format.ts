@@ -34,3 +34,9 @@ export function shortTime(seconds: number): string {
   const hundredths = (total % 100).toString().padStart(2, '0');
   return m ? `${m}:${sec.toString().padStart(2, '0')}.${hundredths}` : `${sec}.${hundredths}`;
 }
+
+export function shortName(name: string): string {
+  if (name.startsWith('Mr ')) return name;
+  const parts = name.split(' ');
+  return parts.length > 1 ? parts.slice(1).join(' ') : name;
+}

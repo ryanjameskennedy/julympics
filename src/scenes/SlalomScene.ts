@@ -94,7 +94,7 @@ export class SlalomScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name);
+    this.field = entrants(this.session.name, this.session.category);
     this.course = buildCourse(this.state.seed + this.run * 7919);
     this.reference = simulateRun(this.course, 1).time;
     for (const e of this.field) {

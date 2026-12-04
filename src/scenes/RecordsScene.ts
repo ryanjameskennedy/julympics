@@ -153,7 +153,7 @@ export class RecordsScene extends Phaser.Scene {
         when(r.date),
         r.name,
         eventLabel(r),
-        DIFFICULTIES[r.difficulty].name,
+        `${DIFFICULTIES[r.difficulty].name} · ${r.category === 'men' ? 'M' : 'W'}`,
         r.dnf ? 'DNF' : `${ordinal(r.rank)} / ${r.field}`,
         r.dnf ? '–' : formatScore(r.event, r.score),
       ];

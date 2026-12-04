@@ -1,4 +1,5 @@
 import { DEFAULT_PLAYER_NAME } from './config';
+import type { Category } from './data/athletes';
 import { JULYMPICS_ORDER, championshipPoints, type EventId } from './events/events';
 import { entrants, type Entrant } from './events/field';
 import type { SheetRow } from './events/sheet';
@@ -8,10 +9,11 @@ import { clearSaved, readSaved, writeSaved } from './storage';
 export interface Session {
   name: string;
   difficulty: DifficultyId;
+  category: Category;
   championship: boolean;
 }
 
-let session: Session = { name: DEFAULT_PLAYER_NAME, difficulty: 'training', championship: false };
+let session: Session = { name: DEFAULT_PLAYER_NAME, difficulty: 'training', category: 'women', championship: false };
 
 export function getSession(): Session {
   return session;
@@ -24,6 +26,7 @@ export function setSession(next: Session): void {
 export interface Championship {
   name: string;
   difficulty: DifficultyId;
+  category: Category;
   startedAt: string;
   ranks: Partial<Record<EventId, Record<string, number>>>;
 }
@@ -31,7 +34,8 @@ export interface Championship {
 const KEY = 'championship';
 
 export function loadChampionship(): Championship | null {
-  return readSaved<Championship>(KEY);
+  const c = readSaved<Championship>(KEY);
+  return c ? { ...c, category: c.category ?? 'women' } : null;
 }
 
 export function saveChampionship(c: Championship): void {
@@ -42,8 +46,8 @@ export function clearChampionship(): void {
   clearSaved(KEY);
 }
 
-export function newChampionship(name: string, difficulty: DifficultyId): Championship {
-  const c: Championship = { name, difficulty, startedAt: new Date().toISOString(), ranks: {} };
+export function newChampionship(name: string, difficulty: DifficultyId, category: Category): Championship {
+  const c: Championship = { name, difficulty, category, startedAt: new Date().toISOString(), ranks: {} };
   saveChampionship(c);
   return c;
 }
@@ -70,7 +74,7 @@ export interface OverallStanding {
 }
 
 export function overallStandings(c: Championship): OverallStanding[] {
-  const list: OverallStanding[] = entrants(c.name).map((entrant) => {
+  const list: OverallStanding[] = entrants(c.name, c.category).map((entrant) => {
     const perEvent: OverallStanding['perEvent'] = {};
     let points = 0;
     let wins = 0;

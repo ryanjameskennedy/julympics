@@ -9,7 +9,7 @@ import { drawFlag } from '../ui/flags';
 import { drawForest, ensureGradient } from '../ui/scenery';
 import { shade } from '../ui/skier';
 import { text } from '../ui/widgets';
-import { formatGap, formatTime, ordinal } from '../util/format';
+import { formatGap, formatTime, ordinal, shortName } from '../util/format';
 import { restartSkiEvent } from '../events/skiFlow';
 import { openPause } from './PauseScene';
 
@@ -696,7 +696,7 @@ export class RangeScene extends Phaser.Scene {
     const lines = [`SHOOTING ${this.leg.index + 1}: LATEST`];
     done.forEach(({ c }, i) => {
       const m = c.misses[this.leg.index];
-      lines.push(`      ${c.name.split(' ').slice(-1)[0].padEnd(11)} ${'●'.repeat(5 - m)}${'○'.repeat(m)}`);
+      lines.push(`      ${shortName(c.name).padEnd(11)} ${'●'.repeat(5 - m)}${'○'.repeat(m)}`);
       drawFlag(g, c.nation, x, y + 24 + i * 22, 22, 14);
     });
     this.boardText.setText(lines.join('\n')).setPosition(x, y);

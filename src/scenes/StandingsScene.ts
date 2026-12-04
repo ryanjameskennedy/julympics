@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { sfx } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { CATEGORY_NAMES } from '../data/athletes';
 import { DIFFICULTIES } from '../race/race';
 import { EVENTS, JULYMPICS_ORDER } from '../events/events';
 import { launchEvent } from '../events/launch';
@@ -55,7 +56,7 @@ export class StandingsScene extends Phaser.Scene {
       this,
       70,
       72,
-      `${finished ? 'All seven events done' : `After ${done} of ${JULYMPICS_ORDER.length} events`} · ${DIFFICULTIES[c.difficulty].name} · points: 100, 80, 60, 50, 45, 40…`,
+      `${finished ? 'All seven events done' : `After ${done} of ${JULYMPICS_ORDER.length} events`} · ${CATEGORY_NAMES[c.category]} · ${DIFFICULTIES[c.difficulty].name} · points: 100, 80, 60, 50, 45, 40…`,
       16,
       '#9fb8d6',
     );
@@ -82,6 +83,7 @@ export class StandingsScene extends Phaser.Scene {
         date: new Date().toISOString(),
         name: c.name,
         difficulty: c.difficulty,
+        category: c.category,
         rank: me.rank,
         points: me.points,
         field: standings.length,
@@ -95,7 +97,7 @@ export class StandingsScene extends Phaser.Scene {
       if (me.rank <= 3) this.celebrate(me.rank);
     } else {
       const go = () => {
-        setSession({ name: c.name, difficulty: c.difficulty, championship: true });
+        setSession({ name: c.name, difficulty: c.difficulty, category: c.category, championship: true });
         launchEvent(this.scene, next);
       };
       button(this, 900, 650, 280, 50, `Next: ${EVENTS[next].short}`, go, { primary: true, size: 20 });

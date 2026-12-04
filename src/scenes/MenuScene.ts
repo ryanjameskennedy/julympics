@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { isMuted, toggleMute, unlockAudio } from '../audio/sfx';
 import { DEFAULT_PLAYER_NAME, FONT, GAME_HEIGHT, GAME_WIDTH, GREETING, SUBTITLE } from '../config';
+import { CATEGORY_NAMES, type Category } from '../data/athletes';
 import { NATIONS } from '../data/nations';
 import { EVENTS, JULYMPICS_ORDER, MENU_ORDER } from '../events/events';
 import { launchEvent } from '../events/launch';
@@ -29,6 +30,7 @@ const INPUT_STYLE = [
 ].join(';');
 
 const CHOICES: MenuChoice[] = ['julympics', ...MENU_ORDER];
+const CATEGORIES: Category[] = ['women', 'men'];
 
 function choiceName(choice: MenuChoice): string {
   return choice === 'julympics' ? 'Julympics' : EVENTS[choice].name;
@@ -44,10 +46,13 @@ export class MenuScene extends Phaser.Scene {
   private choice: MenuChoice = 'julympics';
   private format: FormatId = 'sprint';
   private difficulty: DifficultyId = 'training';
+  private category: Category = 'women';
   private playerName = DEFAULT_PLAYER_NAME;
   private choiceButtons: Partial<Record<MenuChoice, Button>> = {};
   private formatButtons: Partial<Record<FormatId, Button>> = {};
   private difficultyButtons: Partial<Record<DifficultyId, Button>> = {};
+  private categoryButtons: Partial<Record<Category, Button>> = {};
+  private rivalLabel!: Phaser.GameObjects.Text;
   private titleText!: Phaser.GameObjects.Text;
   private blurbText!: Phaser.GameObjects.Text;
   private detailText!: Phaser.GameObjects.Text;
@@ -70,10 +75,12 @@ export class MenuScene extends Phaser.Scene {
     this.choice = CHOICES.includes(settings.choice) ? settings.choice : 'julympics';
     this.format = BIATHLON_FORMATS.includes(settings.format) ? settings.format : 'sprint';
     this.difficulty = DIFFICULTIES[settings.difficulty] ? settings.difficulty : 'training';
+    this.category = CATEGORIES.includes(settings.category) ? settings.category : 'women';
     this.playerName = settings.name;
     this.choiceButtons = {};
     this.formatButtons = {};
     this.difficultyButtons = {};
+    this.categoryButtons = {};
     this.confirmReset = false;
     this.help = null;
     this.input.setDefaultCursor('default');
@@ -94,7 +101,7 @@ export class MenuScene extends Phaser.Scene {
     [1080, 1145, 1210].forEach((x, i) => drawSkier(figures, x, 655 - i * 3, 0, 0, 'stand', NATIONS.NOR, 1.25 - i * 0.08));
     drawFlag(figures, 'NOR', 1185, 500, 54, 39);
     figures.lineStyle(3, 0x5a5a5a).lineBetween(1185, 500, 1185, 560);
-    text(this, 1145, 682, 'THE TEAM TO BEAT', 16, '#9b1026').setOrigin(0.5);
+    this.rivalLabel = text(this, 1145, 682, '', 16, '#9b1026').setOrigin(0.5);
     text(this, GAME_WIDTH / 2, 662, GREETING, 28, '#0b2545').setOrigin(0.5);
 
     this.snowGfx = this.add.graphics();
@@ -130,9 +137,13 @@ export class MenuScene extends Phaser.Scene {
 
     text(this, 284, 402, 'Rivals', 15, '#9fb8d6');
     (Object.keys(DIFFICULTIES) as DifficultyId[]).forEach((id, j) => {
-      this.difficultyButtons[id] = button(this, 640 + (j - 1) * 182, 438, 172, 40, DIFFICULTIES[id].name, () => this.setDifficulty(id), {
+      this.difficultyButtons[id] = button(this, 359 + j * 160, 438, 150, 40, DIFFICULTIES[id].name, () => this.setDifficulty(id), {
         size: 18,
       });
+    });
+    text(this, 806, 402, 'Field', 15, '#9fb8d6');
+    CATEGORIES.forEach((id, j) => {
+      this.categoryButtons[id] = button(this, 856 + j * 104, 438, 96, 40, CATEGORY_NAMES[id], () => this.setCategory(id), { size: 18 });
     });
     this.bestText = text(this, 640, 476, '', 15, '#fecc02', { align: 'center' }).setOrigin(0.5);
 
@@ -212,6 +223,11 @@ export class MenuScene extends Phaser.Scene {
     this.refresh();
   }
 
+  private setCategory(id: Category): void {
+    this.category = id;
+    this.refresh();
+  }
+
   private savedChampionship() {
     const c = loadChampionship();
     return c && nextEvent(c) ? c : null;
@@ -224,6 +240,8 @@ export class MenuScene extends Phaser.Scene {
       b.setVisible(this.choice === 'biathlon');
     }
     for (const [id, b] of Object.entries(this.difficultyButtons)) b.setSelected(id === this.difficulty);
+    for (const [id, b] of Object.entries(this.categoryButtons)) b.setSelected(id === this.category);
+    this.rivalLabel.setText(this.category === 'men' ? 'MR NORWAY AWAITS' : 'THE TEAM TO BEAT');
     this.titleText.setText(choiceName(this.choice).toUpperCase());
     const rivals = DIFFICULTIES[this.difficulty].blurb;
 
@@ -235,8 +253,8 @@ export class MenuScene extends Phaser.Scene {
         const done = eventsDone(saved);
         this.detailText.setText(
           done
-            ? `Saved: ${saved.name}, ${DIFFICULTIES[saved.difficulty].name} · ${ordinal(me.rank)} after ${done} of ${JULYMPICS_ORDER.length} · next up: ${EVENTS[nextEvent(saved)!].short}`
-            : `Saved: ${saved.name}, ${DIFFICULTIES[saved.difficulty].name} · first up: ${EVENTS[nextEvent(saved)!].short}`,
+            ? `Saved: ${saved.name}, ${CATEGORY_NAMES[saved.category]}, ${DIFFICULTIES[saved.difficulty].name} · ${ordinal(me.rank)} after ${done} of ${JULYMPICS_ORDER.length} · next up: ${EVENTS[nextEvent(saved)!].short}`
+            : `Saved: ${saved.name}, ${CATEGORY_NAMES[saved.category]}, ${DIFFICULTIES[saved.difficulty].name} · first up: ${EVENTS[nextEvent(saved)!].short}`,
         );
       } else {
         this.detailText.setText(JULYMPICS_ORDER.map((e) => EVENTS[e].short).join('  ›  '));
@@ -244,7 +262,7 @@ export class MenuScene extends Phaser.Scene {
       this.startButton.label.setText(saved ? 'CONTINUE' : 'START JULYMPICS');
       this.extraButton.label.setText(this.confirmReset ? 'Sure? Click again' : 'Start over');
       this.extraButton.setVisible(!!saved);
-      this.bestText.setText(saved ? 'Start over to change the athlete or the rivals' : rivals);
+      this.bestText.setText(saved ? 'Start over to change the athlete, the rivals or the field' : rivals);
     } else {
       const def = EVENTS[this.choice];
       this.blurbText.setText(def.blurb);
@@ -266,7 +284,7 @@ export class MenuScene extends Phaser.Scene {
       );
     }
     this.nameLabel.setText(this.playerName.split(' ')[0].toUpperCase());
-    saveSettings({ choice: this.choice, format: this.format, difficulty: this.difficulty, name: this.playerName });
+    saveSettings({ choice: this.choice, format: this.format, difficulty: this.difficulty, category: this.category, name: this.playerName });
   }
 
   private buildHelp(): Phaser.GameObjects.Container {
@@ -377,8 +395,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private startChampionship(): void {
-    const c = newChampionship(this.playerName, this.difficulty);
-    setSession({ name: c.name, difficulty: c.difficulty, championship: true });
+    const c = newChampionship(this.playerName, this.difficulty, this.category);
+    setSession({ name: c.name, difficulty: c.difficulty, category: c.category, championship: true });
     launchEvent(this.scene, JULYMPICS_ORDER[0]);
   }
 
@@ -390,12 +408,12 @@ export class MenuScene extends Phaser.Scene {
       if (!saved) this.startChampionship();
       else if (eventsDone(saved) > 0) this.scene.start('Standings');
       else {
-        setSession({ name: saved.name, difficulty: saved.difficulty, championship: true });
+        setSession({ name: saved.name, difficulty: saved.difficulty, category: saved.category, championship: true });
         launchEvent(this.scene, nextEvent(saved)!);
       }
       return;
     }
-    setSession({ name: this.playerName, difficulty: this.difficulty, championship: false });
+    setSession({ name: this.playerName, difficulty: this.difficulty, category: this.category, championship: false });
     launchEvent(this.scene, this.choice, this.choice === 'biathlon' ? this.format : undefined);
   }
 }

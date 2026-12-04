@@ -99,7 +99,7 @@ export class SkiJumpScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name);
+    this.field = entrants(this.session.name, this.session.category);
     if (this.round === 1) {
       for (const e of this.field) {
         if (!e.profile) continue;

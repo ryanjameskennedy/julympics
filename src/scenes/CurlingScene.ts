@@ -24,7 +24,7 @@ import { pointsGap, rankScored, type ResultSheet } from '../events/sheet';
 import { DIFFICULTIES } from '../race/race';
 import { drawStone } from '../ui/athletes';
 import { text } from '../ui/widgets';
-import { ordinal } from '../util/format';
+import { ordinal, shortName } from '../util/format';
 import { clamp } from '../util/random';
 import { EventScene } from './EventScene';
 
@@ -82,7 +82,7 @@ export class CurlingScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name);
+    this.field = entrants(this.session.name, this.session.category);
     for (const e of this.field) {
       if (!e.profile) continue;
       const perf = form(e.profile, 'curling', this.session.difficulty);
@@ -273,6 +273,15 @@ export class CurlingScene extends EventScene {
     };
   }
 
+  private curlers(): string {
+    return this.field
+      .filter((e) => e.profile)
+      .sort((a, b) => b.profile!.skills.curling - a.profile!.skills.curling)
+      .slice(0, 2)
+      .map((e) => shortName(e.name))
+      .join(' and ');
+  }
+
   private drawRings(g: Phaser.GameObjects.Graphics, cx: number, cy: number, scale: number): void {
     const colors = [0x1d5fb4, 0xffffff, 0xd9342b, 0xffffff];
     RINGS.forEach((r, i) => g.fillStyle(colors[i], 1).fillCircle(cx, cy, r * scale));
@@ -371,8 +380,8 @@ export class CurlingScene extends EventScene {
         .sort((a, b) => b.total - a.total);
       const leader = this.field.find((e) => e.id === leaders[0].id)!;
       const rank = leaders.filter((l) => l.total > total).length + 1;
-      this.boardText.setText(`After ${n}: ${ordinal(rank)} · best ${leader.name.split(' ')[1]} ${leaders[0].total}`);
-    } else this.boardText.setText('Rivals: Lindqvist and Bergström are curlers');
+      this.boardText.setText(`After ${n}: ${ordinal(rank)} · best ${shortName(leader.name)} ${leaders[0].total}`);
+    } else this.boardText.setText(`Curlers to watch: ${this.curlers()}`);
 
     this.panel(g, 660, 318, 602, 384, 0.95);
     const meterX = 1196;

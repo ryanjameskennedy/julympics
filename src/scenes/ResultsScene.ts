@@ -7,13 +7,14 @@ import { launchEvent } from '../events/launch';
 import { formatScore, type ResultSheet, type SheetRow } from '../events/sheet';
 import { biathlonSheet } from '../events/skiFlow';
 import { getRace } from '../race/race';
+import { CATEGORY_NAMES } from '../data/athletes';
 import { getSession, loadChampionship, recordEventRanks } from '../session';
 import { addRecord, bestFor } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { drawSkier } from '../ui/skier';
 import { button, text } from '../ui/widgets';
-import { ordinal } from '../util/format';
+import { ordinal, shortName } from '../util/format';
 
 export interface ResultsData {
   sheet?: ResultSheet;
@@ -57,6 +58,7 @@ export class ResultsScene extends Phaser.Scene {
       event: sheet.event,
       variant: sheet.variant,
       difficulty: sheet.difficulty,
+      category: session.category,
       rank: me.rank,
       field: rows.length,
       score: me.score,
@@ -76,7 +78,7 @@ export class ResultsScene extends Phaser.Scene {
     bg.fillStyle(0xf4f8fc, 1).fillRect(0, 470, GAME_WIDTH, GAME_HEIGHT - 470);
     bg.fillStyle(0x0b2545, 0.92).fillRoundedRect(500, 24, 760, 672, 16);
 
-    text(this, 40, 30, championship ? 'JULYMPICS · EVENT RESULT' : 'THE VERDICT IS IN', 18, '#0b2545');
+    text(this, 40, 30, `${championship ? 'JULYMPICS' : 'THE VERDICT IS IN'} · ${CATEGORY_NAMES[session.category].toUpperCase()}`, 18, '#0b2545');
     const title = text(this, 40, 54, sheet.title, 34, '#0b2545');
     if (title.width > 440) title.setScale(440 / title.width);
     text(this, 40, 96, sheet.subtitle, 18, '#24558c');
@@ -155,7 +157,7 @@ export class ResultsScene extends Phaser.Scene {
       text(this, x, base - h / 2, label, 40, '#0b2545').setOrigin(0.5);
       drawSkier(g, x, base - h, 0, 0, 'stand', NATIONS[r.nation], 1.1, 1, rifle);
       drawFlag(g, r.nation, x - 18, base - h - 132, 36, 24);
-      const who = r.isPlayer ? r.name.split(' ')[0] : r.name.split(' ').slice(-1)[0];
+      const who = r.isPlayer ? r.name.split(' ')[0] : shortName(r.name);
       text(this, x, base - h - 150, who, 17, r.isPlayer ? '#c99a00' : '#0b2545').setOrigin(0.5);
     }
   }

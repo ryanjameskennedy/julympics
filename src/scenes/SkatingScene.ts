@@ -22,7 +22,7 @@ import { drawSkater } from '../ui/athletes';
 import { drawFlag } from '../ui/flags';
 import { hash } from '../ui/scenery';
 import { text } from '../ui/widgets';
-import { ordinal, shortTime } from '../util/format';
+import { ordinal, shortName, shortTime } from '../util/format';
 import { clamp } from '../util/random';
 import { EventScene } from './EventScene';
 
@@ -97,7 +97,7 @@ export class SkatingScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name);
+    this.field = entrants(this.session.name, this.session.category);
     for (const e of this.field) if (e.profile) this.cpuTimes.set(e.id, cpuSkatingTime(form(e.profile, 'skating', this.session.difficulty)));
     const cpus = this.field.filter((e) => !e.isPlayer);
     this.opponent = cpus[Math.floor(Math.random() * cpus.length)];
@@ -234,7 +234,7 @@ export class SkatingScene extends EventScene {
     if (this.split100 === null && st.s >= 100) {
       this.split100 = this.raceTime;
       const ref = this.cpuTimes.get(this.opponent.id)!;
-      this.showToast(`100 m: ${this.split100.toFixed(2)} · ${this.opponent.name.split(' ')[1]} ${(10 + (ref - 37) * 0.27).toFixed(2)}`, 2.5);
+      this.showToast(`100 m: ${this.split100.toFixed(2)} · ${shortName(this.opponent.name)} ${(10 + (ref - 37) * 0.27).toFixed(2)}`, 2.5);
     }
     const lean = leanState(st);
     if (lean === 'wide') this.showTip('Drifting wide: hold SPACE to lean in', 1.2);
@@ -258,7 +258,7 @@ export class SkatingScene extends EventScene {
     if (rank <= 3) sfx.fanfare();
     this.showBig(
       shortTime(this.finishTime),
-      `${ordinal(rank)} place · ${beatPair ? 'you won your pair!' : `${this.opponent.name.split(' ')[1]} won the pair in ${shortTime(opp)}`}`,
+      `${ordinal(rank)} place · ${beatPair ? 'you won your pair!' : `${shortName(this.opponent.name)} won the pair in ${shortTime(opp)}`}`,
       rank === 1 ? '#fecc02' : '#ffffff',
     );
     this.finishEvent(this.sheet(), 3400);
@@ -354,7 +354,7 @@ export class SkatingScene extends EventScene {
     const oppPhase = (this.raceTime / 1.15 + 0.3) % 1;
     if (ox > -60 && ox < GAME_WIDTH + 60) {
       drawSkater(g, ox, FAR_Y, oppPhase, racing ? (segmentAt(oppS).radius ? 'curve' : 'skate') : 'ready', NATIONS[this.opponent.nation], 0.85, 0.95);
-      this.oppTag.setText(this.opponent.name.split(' ')[1]).setPosition(ox + 18, FAR_Y - 46).setVisible(true);
+      this.oppTag.setText(shortName(this.opponent.name)).setPosition(ox + 18, FAR_Y - 46).setVisible(true);
     } else this.oppTag.setVisible(false);
     const myPhase = this.beatPhase;
     const pose = this.phase === 'done' && st.v < 4 ? 'upright' : racing && this.reaction !== null ? (segmentAt(st.s).radius ? 'curve' : 'skate') : 'ready';

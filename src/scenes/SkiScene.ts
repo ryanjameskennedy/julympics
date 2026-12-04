@@ -21,7 +21,7 @@ import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, drawTree, hash, Snowfall } from '../ui/scenery';
 import { drawSkier, type SkierPose } from '../ui/skier';
 import { text } from '../ui/widgets';
-import { formatGap, formatTime, ordinal } from '../util/format';
+import { formatGap, formatTime, ordinal, shortName } from '../util/format';
 
 const PX_PER_M = 6;
 const VEX = 2.6;
@@ -153,7 +153,7 @@ export class SkiScene extends Phaser.Scene {
 
     for (const c of this.race.competitors) {
       if (c.isPlayer) continue;
-      const label = text(this, 0, 0, c.name.split(' ').slice(-1)[0], 12, '#0b2545', {
+      const label = text(this, 0, 0, shortName(c.name), 12, '#0b2545', {
         backgroundColor: 'rgba(255,255,255,0.75)',
         padding: { x: 4, y: 1 },
       })

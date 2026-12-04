@@ -1,5 +1,5 @@
 import { DEFAULT_PLAYER_NAME, PLAYER_NATION } from '../config';
-import { CPU_ATHLETES, type AthleteProfile } from '../data/athletes';
+import { athleteById, fieldFor, type AthleteProfile, type Category } from '../data/athletes';
 import type { NationCode } from '../data/nations';
 import { gauss, shuffle } from '../util/random';
 import { LAP_COURSE, PENALTY_LOOP_LENGTH, SPRINT_COURSE, type Course } from './course';
@@ -208,6 +208,7 @@ function planCpu(
 }
 
 export interface RaceOptions {
+  category?: Category;
   entrants?: string[];
   playerSlot?: number;
 }
@@ -215,6 +216,7 @@ export interface RaceOptions {
 export class Race {
   readonly format: FormatDef;
   readonly difficulty: DifficultyDef;
+  readonly category: Category;
   readonly legs: Leg[];
   readonly competitors: Competitor[];
   readonly player: Competitor;
@@ -225,10 +227,11 @@ export class Race {
   constructor(formatId: FormatId, difficultyId: DifficultyId, playerName: string, opts: RaceOptions = {}) {
     this.format = FORMATS[formatId];
     this.difficulty = DIFFICULTIES[difficultyId];
+    this.category = opts.category ?? 'women';
     this.legs = buildLegs(this.format);
     this.skier = newSkier();
 
-    const pool = opts.entrants ? opts.entrants.map((id) => CPU_ATHLETES.find((a) => a.id === id)!) : CPU_ATHLETES;
+    const pool = opts.entrants ? opts.entrants.map(athleteById) : fieldFor(this.category);
     const cpus: Competitor[] = pool.map((profile) => ({
       id: profile.id,
       name: profile.name,

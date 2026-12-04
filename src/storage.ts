@@ -1,4 +1,5 @@
 import { DEFAULT_PLAYER_NAME } from './config';
+import type { Category } from './data/athletes';
 import type { NationCode } from './data/nations';
 import { EVENTS, type EventId } from './events/events';
 import type { DifficultyId, FormatId, Stance } from './race/race';
@@ -37,10 +38,11 @@ export interface Settings {
   choice: MenuChoice;
   format: FormatId;
   difficulty: DifficultyId;
+  category: Category;
   name: string;
 }
 
-const DEFAULT_SETTINGS: Settings = { choice: 'julympics', format: 'sprint', difficulty: 'training', name: DEFAULT_PLAYER_NAME };
+const DEFAULT_SETTINGS: Settings = { choice: 'julympics', format: 'sprint', difficulty: 'training', category: 'women', name: DEFAULT_PLAYER_NAME };
 
 export function loadSettings(): Settings {
   const stored = read<Partial<Settings>>('settings', {});
@@ -59,6 +61,7 @@ export interface ResultRecord {
   event: EventId;
   variant: string;
   difficulty: DifficultyId;
+  category: Category;
   rank: number;
   field: number;
   score: number;
@@ -79,6 +82,7 @@ export function loadHistory(): ResultRecord[] {
     event: r.event ?? 'biathlon',
     variant: r.variant ?? r.format ?? 'sprint',
     difficulty: r.difficulty ?? 'training',
+    category: r.category ?? 'women',
     rank: r.rank ?? 0,
     field: r.field ?? 0,
     score: r.score ?? r.time ?? 0,
@@ -115,6 +119,7 @@ export interface ChampionshipRecord {
   date: string;
   name: string;
   difficulty: DifficultyId;
+  category?: Category;
   rank: number;
   points: number;
   field: number;

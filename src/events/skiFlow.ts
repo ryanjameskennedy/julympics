@@ -13,13 +13,13 @@ let qualification: Standing[] = [];
 
 export function startXcSprint(): void {
   const s = getSession();
-  startRace('xcqual', s.difficulty, s.name);
+  startRace('xcqual', s.difficulty, s.name, { category: s.category });
 }
 
 export function restartSkiEvent(scenes: Scenes): void {
   const race = getRace();
   if (race.format.xc) startXcSprint();
-  else startRace(race.format.id, race.difficulty.id, race.player.name);
+  else startRace(race.format.id, race.difficulty.id, race.player.name, { category: race.category });
   scenes.start('Ski');
 }
 
@@ -89,10 +89,10 @@ function qualificationInterim(race: Race): InterimData {
       const ids = finalistIds();
       if (through) {
         const cpuIds = ids.filter((id) => id !== 'player');
-        startRace('xcfinal', race.difficulty.id, race.player.name, { entrants: cpuIds, playerSlot: me.rank - 1 });
+        startRace('xcfinal', race.difficulty.id, race.player.name, { category: race.category, entrants: cpuIds, playerSlot: me.rank - 1 });
         scenes.start('Ski');
       } else {
-        const sim = new Race('xcfinal', race.difficulty.id, race.player.name, { entrants: ids, playerSlot: FINALISTS });
+        const sim = new Race('xcfinal', race.difficulty.id, race.player.name, { category: race.category, entrants: ids, playerSlot: FINALISTS });
         const result = sim.competitors
           .filter((c) => !c.isPlayer)
           .map((c) => ({ competitor: c, time: sim.cumulative(c, sim.legs.length - 1), gap: 0, rank: 0 }))

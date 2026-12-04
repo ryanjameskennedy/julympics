@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { toggleMute, unlockAudio } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { CATEGORY_NAMES } from '../data/athletes';
 import { EVENTS, JULYMPICS_ORDER, type EventId } from '../events/events';
 import type { ResultSheet } from '../events/sheet';
 import { eventsDone, getSession, loadChampionship, type Session } from '../session';
@@ -91,9 +92,10 @@ export abstract class EventScene extends Phaser.Scene {
     g.fillStyle(0x0b2545, 0.97).fillRoundedRect(240, 110, 800, 470, 18);
     g.lineStyle(2, 0xfecc02, 0.8).strokeRoundedRect(240, 110, 800, 470, 18);
     const championship = this.session.championship ? loadChampionship() : null;
+    const category = CATEGORY_NAMES[this.session.category].toUpperCase();
     const header = championship
-      ? `JULYMPICS · EVENT ${eventsDone(championship) + 1} OF ${JULYMPICS_ORDER.length}`
-      : 'SINGLE EVENT';
+      ? `JULYMPICS · ${category} · EVENT ${eventsDone(championship) + 1} OF ${JULYMPICS_ORDER.length}`
+      : `SINGLE EVENT · ${category}`;
     const top = text(this, 640, 146, header, 15, '#9fb8d6').setOrigin(0.5);
     const title = text(this, 640, 184, def.name, 38, '#ffffff').setOrigin(0.5);
     const blurb = text(this, 640, 228, def.blurb, 17, '#fecc02').setOrigin(0.5);

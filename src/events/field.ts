@@ -1,5 +1,5 @@
 import { PLAYER_NATION } from '../config';
-import { CPU_ATHLETES, type AthleteProfile, type SkillEvent } from '../data/athletes';
+import { fieldFor, type AthleteProfile, type Category, type SkillEvent } from '../data/athletes';
 import type { NationCode } from '../data/nations';
 import type { DifficultyId } from '../race/race';
 import { gauss } from '../util/random';
@@ -14,8 +14,8 @@ export interface Entrant {
   profile: AthleteProfile | null;
 }
 
-export function entrants(playerName: string): Entrant[] {
-  const cpus: Entrant[] = CPU_ATHLETES.map((p) => ({ id: p.id, name: p.name, nation: p.nation, isPlayer: false, profile: p }));
+export function entrants(playerName: string, category: Category): Entrant[] {
+  const cpus: Entrant[] = fieldFor(category).map((p) => ({ id: p.id, name: p.name, nation: p.nation, isPlayer: false, profile: p }));
   return [...cpus, { id: PLAYER_ID, name: playerName, nation: PLAYER_NATION, isPlayer: true, profile: null }];
 }
 

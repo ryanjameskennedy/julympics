@@ -144,7 +144,7 @@ export class MonobobScene extends EventScene {
 
   create(): void {
     this.setupEvent();
-    this.field = entrants(this.session.name);
+    this.field = entrants(this.session.name, this.session.category);
     const ref = reference();
     const runTarget = ref.time + 0.5;
     const starts: number[] = [];

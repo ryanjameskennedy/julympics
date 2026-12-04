@@ -7,7 +7,7 @@ import { startXcSprint } from './skiFlow';
 export function launchEvent(scenes: Phaser.Scenes.ScenePlugin, event: EventId, variant?: string): void {
   const s = getSession();
   if (event === 'biathlon') {
-    startRace((variant as FormatId | undefined) ?? 'sprint', s.difficulty, s.name);
+    startRace((variant as FormatId | undefined) ?? 'sprint', s.difficulty, s.name, { category: s.category });
     scenes.start('Ski');
   } else if (event === 'xc') {
     startXcSprint();
