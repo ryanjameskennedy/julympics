@@ -2,16 +2,22 @@ name: Go public on Christmas Eve
 
 on:
   schedule:
-    - cron: '0 6 24 12 *'
+    - cron: '13 6 24 12 *'
+    - cron: '47 7 24 12 *'
+    - cron: '29 10 24 12 *'
   workflow_dispatch:
     inputs:
       check_only:
-        description: Only check that the JULYMPICS_RELEASE_TOKEN secret works, change nothing
+        description: Only check that the JULYMPICS_RELEASE_TOKEN secret can do every step, change nothing
         type: boolean
         default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: go-public
+  cancel-in-progress: false
 
 jobs:
   go-public:
@@ -19,15 +25,37 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.JULYMPICS_RELEASE_TOKEN }}
       REPO: ${{ github.repository }}
+      CHECK_ONLY: ${{ inputs.check_only == true }}
     steps:
-      - name: Check the token
+      - name: Check the token can do every step
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::The JULYMPICS_RELEASE_TOKEN repository secret is missing"
-            exit 1
+          fail() { echo "::error::$1"; exit 1; }
+          [ -n "$GH_TOKEN" ] || fail "The JULYMPICS_RELEASE_TOKEN repository secret is missing"
+
+          expiry=$(gh api -i "repos/$REPO" | tr -d '\r' | grep -i '^github-authentication-token-expiration:' | cut -d' ' -f2-)
+          if [ -z "$expiry" ]; then
+            echo "The token has no expiry date"
+          elif [ "$(date -u -d "$expiry" +%s)" -gt "$(date -u -d "$(date -u +%Y)-12-25" +%s)" ]; then
+            echo "The token expires $expiry"
+          elif [ "$CHECK_ONLY" = "true" ]; then
+            fail "The token expires $expiry, before Christmas Eve is over"
+          else
+            echo "::warning::The token expires $expiry"
           fi
-          gh repo view "$REPO" --json name,visibility
-          gh workflow list --repo "$REPO"
+
+          has_issues=$(gh api "repos/$REPO" -q .has_issues)
+          gh api -X PATCH "repos/$REPO" -F has_issues="$has_issues" --silent \
+            || fail "The token cannot change repository settings (needs Administration: Read and write)"
+
+          gh api -X PUT "repos/$REPO/actions/workflows/go-public.yml/enable" --silent \
+            || fail "The token cannot manage workflows (needs Actions: Read and write)"
+
+          pages=$(gh api -X PUT "repos/$REPO/pages" -f build_type=workflow 2>&1) || true
+          echo "Pages check: ${pages:-updated}"
+          if grep -qi "not accessible by" <<<"$pages"; then
+            fail "The token cannot change GitHub Pages (needs Pages: Read and write)"
+          fi
+          echo "The token can do every step"
 
       - name: Make the repository public
         if: ${{ !inputs.check_only }}
@@ -39,10 +67,35 @@ jobs:
           gh api -X POST "repos/$REPO/pages" -f build_type=workflow \
             || gh api -X PUT "repos/$REPO/pages" -f build_type=workflow
 
-      - name: Deploy the game
-        if: ${{ !inputs.check_only }}
-        run: gh workflow run deploy.yml --repo "$REPO" --ref master
+  deploy:
+    needs: go-public
+    if: ${{ !inputs.check_only }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
 
-      - name: Stop this workflow from running next year
-        if: ${{ !inputs.check_only }}
-        run: gh workflow disable go-public.yml --repo "$REPO"
+  finish:
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.JULYMPICS_RELEASE_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check the game is online
+        run: |
+          url=$(gh api "repos/$REPO/pages" -q .html_url)
+          for attempt in $(seq 1 30); do
+            if curl -fsS "$url" | grep -qi julympics; then
+              echo "The game is online at $url"
+              echo "### The game is live: $url" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$url did not show the game after 10 minutes"
+          exit 1
+
+      - name: Stop this workflow from running again
+        run: gh api -X PUT "repos/$REPO/actions/workflows/go-public.yml/disable"

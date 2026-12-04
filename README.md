@@ -35,7 +35,15 @@ Pushing to `master` builds and publishes to GitHub Pages via `.github/workflows/
 
 ### Christmas Eve release
 
-`.github/workflows/go-public.yml` runs at 06:00 UTC (07:00 in Sweden) on 24 December. It makes the repository public, turns on Pages, runs the deploy and then disables itself.
+`.github/workflows/go-public.yml` runs on 24 December at 06:13 UTC (07:13 in Sweden), with backup runs at 07:47 and 10:29 UTC in case GitHub delays or drops a scheduled run. Each run:
+
+1. Checks that the token can do every step and has not expired, before it changes anything.
+2. Makes the repository public and turns on Pages.
+3. Builds and deploys the game.
+4. Waits until the game loads at its Pages address.
+5. Disables itself, so the backup runs do nothing.
+
+If a step fails, the workflow stays enabled and the next backup run tries again. Every step is safe to repeat.
 
 It needs a fine-grained personal access token. Create one at GitHub → Settings → Developer settings → Fine-grained tokens, with an expiry after 24 December, access to this repository only, and these repository permissions:
 
@@ -49,4 +57,4 @@ Save it as the `JULYMPICS_RELEASE_TOKEN` repository secret. The command prompts 
 gh secret set JULYMPICS_RELEASE_TOKEN --repo ryanjameskennedy/julympics
 ```
 
-To test the token without changing anything, run the workflow from the Actions tab with **check_only** ticked. To release early, run it with **check_only** unticked.
+To test the token without changing anything, run the workflow from the Actions tab with **check_only** ticked. It reports the token's expiry date and fails if any permission is missing. To release early, run it with **check_only** unticked.
