@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { isMuted, toggleMute, unlockAudio } from '../audio/sfx';
+import { isMuted, sfx, toggleMute, unlockAudio } from '../audio/sfx';
 import { DEFAULT_PLAYER_NAME, FONT, GAME_HEIGHT, GAME_WIDTH, GREETING, PLAYER_NATION, SUBTITLE } from '../config';
 import { CATEGORY_NAMES, type Category } from '../data/athletes';
 import { NATIONS } from '../data/nations';
@@ -31,6 +31,20 @@ const INPUT_STYLE = [
 
 const CHOICES: MenuChoice[] = ['julympics', ...MENU_ORDER];
 const CATEGORIES: Category[] = ['women', 'men'];
+const DIFFICULTY_IDS = Object.keys(DIFFICULTIES) as DifficultyId[];
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+interface NavItem {
+  button: Button;
+  group: string;
+  selected?: () => boolean;
+  choose?: () => void;
+  press?: () => void;
+}
+
+function options<T extends string>(group: string, ids: T[], buttons: Partial<Record<T, Button>>, current: () => T, choose: (id: T) => void): NavItem[] {
+  return ids.map((id) => ({ button: buttons[id]!, group, selected: () => current() === id, choose: () => choose(id) }));
+}
 
 function choiceName(choice: MenuChoice): string {
   return choice === 'julympics' ? 'Julympics' : EVENTS[choice].name;
@@ -64,6 +78,10 @@ export class MenuScene extends Phaser.Scene {
   private confirmReset = false;
   private help: Phaser.GameObjects.Container | null = null;
   private muteText!: Phaser.GameObjects.Text;
+  private navLines: NavItem[][] = [];
+  private focused: NavItem | null = null;
+  private showFocus = false;
+  private focusRing!: Phaser.GameObjects.Graphics;
   private elapsed = 0;
 
   constructor() {
@@ -136,7 +154,7 @@ export class MenuScene extends Phaser.Scene {
     this.detailText = text(this, 640, 374, '', 15, '#e6eef7', { align: 'center', fontStyle: 'normal', lineSpacing: 2, wordWrap: { width: 740 } }).setOrigin(0.5);
 
     text(this, 284, 402, 'Rivals', 15, '#9fb8d6');
-    (Object.keys(DIFFICULTIES) as DifficultyId[]).forEach((id, j) => {
+    DIFFICULTY_IDS.forEach((id, j) => {
       this.difficultyButtons[id] = button(this, 359 + j * 160, 438, 150, 40, DIFFICULTIES[id].name, () => this.setDifficulty(id), {
         size: 18,
       });
@@ -149,14 +167,15 @@ export class MenuScene extends Phaser.Scene {
 
     this.startButton = button(this, 525, 528, 330, 54, '', () => this.start(), { size: 24, primary: true });
     this.extraButton = button(this, 820, 528, 230, 54, '', () => this.extra(), { size: 18 });
-    button(this, 525, 588, 160, 40, 'Records', () => this.goTo('Records'), { size: 17 });
-    button(this, 700, 588, 160, 40, 'How to play', () => this.toggleHelp(true), { size: 17 });
+    const records = button(this, 525, 588, 160, 40, 'Records', () => this.goTo('Records'), { size: 17 });
+    const howTo = button(this, 700, 588, 160, 40, 'How to play', () => this.toggleHelp(true), { size: 17 });
+    this.buildNavigation(records, howTo);
 
     this.muteText = text(this, GAME_WIDTH - 16, 16, '', 14, '#0b2545').setOrigin(1, 0);
     this.updateMuteText();
     this.refresh();
 
-    this.input.keyboard?.on('keydown-ENTER', () => !this.typing() && this.start());
+    this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => this.onKey(ev));
     this.input.keyboard?.on('keydown-M', () => {
       if (this.typing()) return;
       toggleMute();
@@ -174,6 +193,103 @@ export class MenuScene extends Phaser.Scene {
     this.elapsed += dt;
     this.snowGfx.clear();
     this.snow.update(this.snowGfx, dt, 0, this.elapsed);
+    this.drawFocus();
+  }
+
+  private buildNavigation(records: Button, howTo: Button): void {
+    this.navLines = [
+      options('choice', CHOICES, this.choiceButtons, () => this.choice, (id) => this.setChoice(id)),
+      options('format', BIATHLON_FORMATS, this.formatButtons, () => this.format, (id) => this.setFormat(id)),
+      [
+        ...options('difficulty', DIFFICULTY_IDS, this.difficultyButtons, () => this.difficulty, (id) => this.setDifficulty(id)),
+        ...options('category', CATEGORIES, this.categoryButtons, () => this.category, (id) => this.setCategory(id)),
+      ],
+      [
+        { button: this.startButton, group: 'start', press: () => this.start() },
+        { button: this.extraButton, group: 'extra', press: () => this.extra() },
+      ],
+      [
+        { button: records, group: 'records', press: () => this.goTo('Records') },
+        { button: howTo, group: 'help', press: () => this.toggleHelp(true) },
+      ],
+    ];
+    for (const item of this.navLines.flat()) {
+      item.button.bg.on('pointerdown', () => {
+        this.focused = item;
+        this.showFocus = false;
+      });
+    }
+    this.focused = this.navLines[0].find((item) => item.selected!()) ?? null;
+    this.showFocus = false;
+    this.focusRing = this.add.graphics().setDepth(5);
+  }
+
+  private onKey(ev: KeyboardEvent): void {
+    if (this.typing()) return;
+    if (ev.code === 'Enter' || ev.code === 'NumpadEnter' || ev.code === 'Space') {
+      if (ev.repeat) return;
+      if (this.help) this.toggleHelp(false);
+      else this.activate();
+      return;
+    }
+    const arrow = ARROWS[ev.code];
+    if (!arrow || this.help) return;
+    ev.preventDefault();
+    this.navigate(...arrow);
+  }
+
+  private activate(): void {
+    const item = this.focused;
+    if (item?.press && item.button.bg.visible) {
+      sfx.click();
+      item.press();
+    } else {
+      this.start();
+    }
+  }
+
+  private landOn(item: NavItem, line: NavItem[]): NavItem {
+    if (!item.selected) return item;
+    return line.find((other) => other.group === item.group && other.selected!()) ?? item;
+  }
+
+  private navigate(dx: number, dy: number): void {
+    const lines = this.navLines.map((line) => line.filter((item) => item.button.bg.visible)).filter((line) => line.length);
+    const current = this.focused;
+    const row = lines.findIndex((line) => current !== null && line.includes(current));
+    if (!current || row < 0) {
+      this.focusOn(this.landOn(lines[0][0], lines[0]));
+      return;
+    }
+    const line = lines[row];
+    let target: NavItem | undefined;
+    if (dx) {
+      const next = line[line.indexOf(current) + dx];
+      if (next) target = next.group === current.group ? next : this.landOn(next, line);
+    } else if (lines[row + dy]) {
+      const below = lines[row + dy];
+      const x = current.button.bg.x;
+      const nearest = below.reduce((a, b) => (Math.abs(b.button.bg.x - x) < Math.abs(a.button.bg.x - x) ? b : a));
+      target = this.landOn(nearest, below);
+    }
+    if (target) this.focusOn(target);
+    else this.showFocus = true;
+  }
+
+  private focusOn(item: NavItem): void {
+    if (item !== this.focused) sfx.click();
+    this.focused = item;
+    this.showFocus = true;
+    if (item.selected && !item.selected()) item.choose!();
+  }
+
+  private drawFocus(): void {
+    const g = this.focusRing.clear();
+    const item = this.focused;
+    if (!this.showFocus || this.help || !item || !item.button.bg.visible) return;
+    const { x, y, width, height } = item.button.bg;
+    g.lineStyle(3, 0xffffff, 0.55 + 0.45 * Math.abs(Math.sin(this.elapsed * 3)));
+    g.strokeRoundedRect(x - width / 2 - 6, y - height / 2 - 6, width + 12, height + 12, 8);
   }
 
   private buildNameInput(x: number, y: number): void {
@@ -300,7 +416,7 @@ export class MenuScene extends Phaser.Scene {
     const body = right
       ? [text(this, 190, 135, left, 18, '#e6eef7', { ...style, wordWrap: { width: 440 } }), text(this, 660, 135, right, 18, '#e6eef7', { ...style, wordWrap: { width: 440 } })]
       : [text(this, 190, 135, left, 18, '#e6eef7', style)];
-    const footer = text(this, 640, 572, 'Esc or P pauses an event (resume, restart or quit) · M toggles sound', 16, '#9fb8d6').setOrigin(0.5);
+    const footer = text(this, 640, 572, 'Arrow keys and Enter work in the menu · Esc or P pauses an event · M toggles sound', 16, '#9fb8d6').setOrigin(0.5);
     const close = button(this, 640, 622, 200, 46, 'Got it', () => this.toggleHelp(false), { primary: true });
     c.add([shade, g, title, ...body, footer, close.bg, close.label]);
     return c;
@@ -338,10 +454,9 @@ export class MenuScene extends Phaser.Scene {
           '   Hold too long and you start to shake.',
           '',
           'Click   Fire. 5 shots, 5 targets.',
-          '',
           'Prone: small hit zone (inner ring), steady.',
           'Standing: whole black disc, more sway.',
-          'Watch the wind flags and gauge: wind pushes your shots.',
+          'Watch the wind: it pushes your shots.',
           '',
           'Each miss costs a 150 m penalty loop',
           '(or 45 s in the Individual).',
