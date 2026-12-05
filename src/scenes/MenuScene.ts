@@ -32,6 +32,7 @@ const INPUT_STYLE = [
 const CHOICES: MenuChoice[] = ['julympics', ...MENU_ORDER];
 const CATEGORIES: Category[] = ['women', 'men'];
 const DIFFICULTY_IDS = Object.keys(DIFFICULTIES) as DifficultyId[];
+const TITLE_MAX_WIDTH = 380;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 interface NavItem {
@@ -135,7 +136,7 @@ export class MenuScene extends Phaser.Scene {
     const panel = this.add.graphics();
     panel.fillStyle(0x0b2545, 0.9).fillRoundedRect(250, 166, 780, 456, 18);
     panel.lineStyle(2, 0xfecc02, 0.7).strokeRoundedRect(250, 166, 780, 456, 18);
-    this.titleText = text(this, 284, 184, '', 30, '#ffffff');
+    this.titleText = text(this, 284, 202, '', 30, '#ffffff').setOrigin(0, 0.5);
     text(this, 742, 202, 'Athlete', 16, '#9fb8d6').setOrigin(1, 0.5);
     this.buildNameInput(880, 202);
 
@@ -359,6 +360,7 @@ export class MenuScene extends Phaser.Scene {
     for (const [id, b] of Object.entries(this.categoryButtons)) b.setSelected(id === this.category);
     this.rivalLabel.setText(this.category === 'men' ? 'MR NORWAY AWAITS' : 'THE TEAM TO BEAT');
     this.titleText.setText(choiceName(this.choice).toUpperCase());
+    this.titleText.setScale(Math.min(1, TITLE_MAX_WIDTH / this.titleText.width));
     const rivals = DIFFICULTIES[this.difficulty].blurb;
 
     if (this.choice === 'julympics') {
