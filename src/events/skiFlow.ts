@@ -20,7 +20,7 @@ export function restartSkiEvent(scenes: Scenes): void {
   const race = getRace();
   if (race.format.xc) startXcSprint();
   else startRace(race.format.id, race.difficulty.id, race.player.name, { category: race.category });
-  scenes.start('Ski');
+  scenes.start('Ski', {});
 }
 
 export function finishSkiRace(scenes: Scenes, race: Race): void {
@@ -90,7 +90,7 @@ function qualificationInterim(race: Race): InterimData {
       if (through) {
         const cpuIds = ids.filter((id) => id !== 'player');
         startRace('xcfinal', race.difficulty.id, race.player.name, { category: race.category, entrants: cpuIds, playerSlot: me.rank - 1 });
-        scenes.start('Ski');
+        scenes.start('Ski', {});
       } else {
         const sim = new Race('xcfinal', race.difficulty.id, race.player.name, { category: race.category, entrants: ids, playerSlot: FINALISTS });
         const result = sim.competitors
