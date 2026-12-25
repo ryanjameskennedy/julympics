@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { say } from '../ui/touch';
 import { button, text } from '../ui/widgets';
 
 export type Restart = (scenes: Phaser.Scenes.ScenePlugin) => void;
@@ -41,14 +42,14 @@ export class PauseScene extends Phaser.Scene {
     text(this, GAME_WIDTH / 2, top + 48, 'PAUSED', 40, '#ffffff').setOrigin(0.5);
 
     let y = top + 120;
-    button(this, GAME_WIDTH / 2, y, 300, 52, 'Resume  (Esc)', () => this.resumeGame(), { primary: true, size: 21 });
+    button(this, GAME_WIDTH / 2, y, 300, 52, say('Resume  (Esc)', 'Resume'), () => this.resumeGame(), { primary: true, size: 21 });
     if (canRestart) {
       y += 70;
-      button(this, GAME_WIDTH / 2, y, 300, 52, 'Restart event  (R)', () => this.restart(), { size: 20 });
+      button(this, GAME_WIDTH / 2, y, 300, 52, say('Restart event  (R)', 'Restart event'), () => this.restart(), { size: 20 });
     }
     y += 70;
-    button(this, GAME_WIDTH / 2, y, 300, 52, 'Quit to menu  (Q)', () => this.quit(), { size: 20 });
-    text(this, GAME_WIDTH / 2, y + 56, 'M toggles sound', 14, '#9fb8d6').setOrigin(0.5);
+    button(this, GAME_WIDTH / 2, y, 300, 52, say('Quit to menu  (Q)', 'Quit to menu'), () => this.quit(), { size: 20 });
+    text(this, GAME_WIDTH / 2, y + 56, say('M toggles sound', ''), 14, '#9fb8d6').setOrigin(0.5);
 
     const kb = this.input.keyboard!;
     kb.on('keydown-ESC', () => this.resumeGame());

@@ -20,6 +20,7 @@ import { openPause } from './PauseScene';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawForest, drawMountains, drawTree, hash, Snowfall } from '../ui/scenery';
 import { drawSkier, type SkierPose } from '../ui/skier';
+import { say, touchPads, type Pad, type TouchPads } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { formatGap, formatTime, ordinal, shortName } from '../util/format';
 
@@ -47,6 +48,13 @@ export interface SkiSceneData {
 interface CpuTag {
   label: Phaser.GameObjects.Text;
 }
+
+const PADS: Pad[] = [
+  { key: 'KeyA', label: 'L', at: 'left' },
+  { key: 'KeyD', label: 'R', at: 'right' },
+  { key: 'ArrowDown', label: 'TUCK', at: 'upper-left' },
+  { key: 'ShiftLeft', label: 'SPRINT', at: 'upper-right', toggle: true },
+];
 
 export class SkiScene extends Phaser.Scene {
   private race!: Race;
@@ -101,6 +109,7 @@ export class SkiScene extends Phaser.Scene {
     super('Ski');
   }
 
+  private touch!: TouchPads;
   private toastQueued?: string;
   private keyLabels?: Phaser.GameObjects.Text[];
 
@@ -203,6 +212,7 @@ export class SkiScene extends Phaser.Scene {
     this.profile = [];
     for (let s = 0; s <= this.lap.length; s += 25) this.profile.push(this.lap.heightAt(s));
 
+    this.touch = touchPads(this);
     const kb = this.input.keyboard!;
     this.keys = {
       shift: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
@@ -225,7 +235,7 @@ export class SkiScene extends Phaser.Scene {
         : f.startInterval
           ? `Bib ${this.race.player.bib} · interval start`
           : 'Mass start: everyone goes together';
-      this.subText.setText(`${start}\nAlternate A and D in time with the marker`).setVisible(true);
+      this.subText.setText(`${start}\n${say('Alternate A and D', 'Tap L and R')} in time with the marker`).setVisible(true);
     }
     if (this.toastQueued) this.showToast(this.toastQueued);
     if (this.leg.kind === 'penalty') this.showTip(`Penalty loop: ${this.legLength / PENALTY_LOOP_LENGTH} × 150 m`, 3);
@@ -298,6 +308,7 @@ export class SkiScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
+    this.touch.show(this.finishing ? [] : PADS);
     const sk = this.race.skier;
 
     if (this.countdown > 0) {
@@ -353,17 +364,17 @@ export class SkiScene extends Phaser.Scene {
     const lastLap = this.leg.kind === 'ski' && this.leg.index === this.race.format.laps - 1;
     const rangeNext = this.race.legs[this.race.legIndex + 1]?.kind === 'range';
     if (this.race.legIndex === 0 && this.elapsed < 9) {
-      this.showTip('Alternate A and D as the marker reaches each side');
+      this.showTip(say('Alternate A and D as the marker reaches each side', 'Tap L and R as the marker reaches each side'));
     } else if (sk.energy < 15) {
       this.showTip('Running on empty. Ease off and tuck on the downhills');
     } else if (this.tucking && grade > 0.01) {
       this.showTip('Uphill! Get out of the tuck and push');
     } else if (!this.tucking && grade < -0.04 && sk.v > 8) {
-      this.showTip('Downhill: hold S / ↓ to tuck and recover energy');
+      this.showTip(say('Downhill: hold S / ↓ to tuck and recover energy', 'Downhill: hold TUCK to recover energy'));
     } else if (this.leg.kind === 'ski' && rangeNext && sk.s > this.lap.stadiumEntry - 150 && sk.hr > 160) {
       this.showTip('Range ahead. Ease off to bring your heart rate down');
     } else if (lastLap && sk.s > this.lap.length - Math.min(500, this.lap.length * 0.3)) {
-      this.showTip('Final stretch: empty the tank! Hold SHIFT');
+      this.showTip(say('Final stretch: empty the tank! Hold SHIFT', 'Final stretch: empty the tank! Tap SPRINT'));
     } else if (ahead(70) > 0.06 && grade < 0.04 && sk.energy > 45) {
       this.showTip('Steep climb ahead: a good place to sprint');
     }
@@ -787,8 +798,8 @@ export class SkiScene extends Phaser.Scene {
     sideHighlight('R', BAR_X + BAR_HALF + 38);
     if (!this.keyLabels) {
       this.keyLabels = [
-        text(this, BAR_X - BAR_HALF - 38, BAR_Y, 'A ←', 16, '#0b2545').setOrigin(0.5).setDepth(6),
-        text(this, BAR_X + BAR_HALF + 38, BAR_Y, '→ D', 16, '#0b2545').setOrigin(0.5).setDepth(6),
+        text(this, BAR_X - BAR_HALF - 38, BAR_Y, say('A ←', 'L'), 16, '#0b2545').setOrigin(0.5).setDepth(6),
+        text(this, BAR_X + BAR_HALF + 38, BAR_Y, say('→ D', 'R'), 16, '#0b2545').setOrigin(0.5).setDepth(6),
       ];
     }
     this.keyLabels.forEach((t) => t.setAlpha(alpha));
@@ -798,7 +809,7 @@ export class SkiScene extends Phaser.Scene {
     g.lineStyle(3, this.sprinting ? 0xff6b6b : 0x0b2545, alpha).strokeCircle(mx, BAR_Y, 11);
 
     const mode =
-      this.countdown > 0 ? '' : this.tucking ? 'TUCK' : this.sprinting ? 'SPRINT' : 'Hold SHIFT to sprint · S / ↓ to tuck · Esc to pause';
+      this.countdown > 0 ? '' : this.tucking ? 'TUCK' : this.sprinting ? 'SPRINT' : say('Hold SHIFT to sprint · S / ↓ to tuck · Esc to pause', '');
     this.modeText.setText(mode).setColor(this.sprinting ? '#c92a2a' : '#0b2545');
   }
 }

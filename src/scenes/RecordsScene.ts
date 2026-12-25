@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { EVENTS, MENU_ORDER, type EventId } from '../events/events';
 import { formatScore } from '../events/sheet';
+import { hasLeaderboard } from '../online/leaderboard';
 import { BIATHLON_FORMATS, DIFFICULTIES, FORMATS, type DifficultyId, type FormatId } from '../race/race';
 import { bestFor, loadChampionships, loadHistory, loadPractice, type ResultRecord } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { button, text } from '../ui/widgets';
-import { ordinal } from '../util/format';
+import { ordinal, shortDate } from '../util/format';
 
 const DIFFICULTY_IDS = Object.keys(DIFFICULTIES) as DifficultyId[];
 
@@ -20,13 +21,6 @@ const BEST_ROWS: BestRow[] = [
   ...BIATHLON_FORMATS.map((f) => ({ label: `Biathlon ${FORMATS[f].short}`, event: 'biathlon' as const, variant: f })),
   ...MENU_ORDER.filter((e) => e !== 'biathlon').map((e) => ({ label: EVENTS[e].short, event: e, variant: e })),
 ];
-
-function when(iso: string): string {
-  const d = new Date(iso);
-  const day = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `${day} ${time}`;
-}
 
 function pct(hits: number, shots: number): string {
   return shots ? `${Math.round((hits / shots) * 100)}%` : '–';
@@ -57,6 +51,7 @@ export class RecordsScene extends Phaser.Scene {
     this.drawJulympics();
     this.drawRecent(history);
 
+    if (hasLeaderboard()) button(this, 930, 650, 200, 48, 'Leaderboard', () => this.scene.start('Leaderboard'), { size: 19 });
     button(this, 1130, 650, 170, 48, 'Back', () => this.scene.start('Menu'), { primary: true, size: 20 });
     this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Menu'));
   }
@@ -128,7 +123,7 @@ export class RecordsScene extends Phaser.Scene {
     const last = list[list.length - 1];
     const medals = list.reduce((a, c) => a + (c.medals ?? [0, 0, 0]).reduce((m, n) => m + n, 0), 0);
     const lines = [
-      `Titles for Sweden: ${titles.length} of ${list.length}${titles.length ? ` · last ${when(titles[titles.length - 1].date).split(' ').slice(0, 2).join(' ')}` : ''}`,
+      `Titles for Sweden: ${titles.length} of ${list.length}${titles.length ? ` · last ${shortDate(titles[titles.length - 1].date).split(' ').slice(0, 2).join(' ')}` : ''}`,
       `Best finish: Sweden ${ordinal(best.rank)} (${DIFFICULTIES[best.difficulty].name})`,
       `Latest: Sweden ${ordinal(last.rank)} · champions ${last.winner}`,
       `Your Julympics medals: ${medals}`,
@@ -152,7 +147,7 @@ export class RecordsScene extends Phaser.Scene {
       const rowY = y + 50 + i * 26;
       const color = r.rank === 1 && !r.dnf ? '#fecc02' : '#ffffff';
       const cells = [
-        when(r.date),
+        shortDate(r.date),
         r.name,
         eventLabel(r),
         `${DIFFICULTIES[r.difficulty].name} · ${r.category === 'men' ? 'M' : 'W'}`,

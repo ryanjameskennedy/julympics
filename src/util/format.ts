@@ -40,3 +40,10 @@ export function shortName(name: string): string {
   const parts = name.split(' ');
   return parts.length > 1 ? parts.slice(1).join(' ') : name;
 }
+
+export function shortDate(when: string | number): string {
+  const d = new Date(when);
+  const day = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `${day} ${time}`;
+}

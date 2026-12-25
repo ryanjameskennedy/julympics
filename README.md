@@ -23,6 +23,48 @@ Type the athlete's name on the menu (it defaults to Malva Bark Kennedy), pick a 
 - **Pause:** `Esc` or `P` opens the pause menu (resume, restart the race, quit to the menu). It also opens when the window loses focus. `M` mutes.
 - **Records:** every finished race, personal bests, medals and practice accuracy are saved in the browser's local storage and shown on the Records screen.
 
+## On a phone
+
+Open the same web address in the phone's browser and turn the phone sideways. Every event shows its own touch buttons, and the round **II** button pauses. Turning the phone upright pauses too. There is nothing to install.
+
+- **Skiing:** tap `L` and `R` in time with the marker. `SPRINT` switches on and off, `TUCK` is held.
+- **Shooting:** drag on the picture to aim, `BREATH` holds your breath (tap again to breathe), `FIRE` shoots.
+
+The buttons live in `src/ui/touch.ts`. They send the same key presses as a keyboard, so each event has one set of controls to maintain.
+
+## Shared leaderboard
+
+Players see each other's names, results and medals on the Leaderboard screen. After their first finished event the game asks whether they want to share and under which name. Nothing is sent before they say yes, and **Remove my results** on the Leaderboard screen deletes their results for everyone.
+
+The service is a small Cloudflare Worker with a D1 database, in `leaderboard/`. It turns away impossible scores and limits how fast results can be sent, but a determined cheat can still send a believable one.
+
+To try it locally, run these in two terminals:
+
+```bash
+npm --prefix leaderboard install
+npm --prefix leaderboard run dev
+```
+
+```bash
+npm run dev
+```
+
+### Set it up online
+
+The service is online at the address in `.env.production`. These steps are only needed to set it up again in another Cloudflare account; with an empty address the game hides the leaderboard. After changing the code in `leaderboard/`, only step 3 is needed.
+
+1. Create a free account at https://dash.cloudflare.com/sign-up and confirm your email address. Remove `database_id` from `leaderboard/wrangler.jsonc`.
+2. In your own terminal, sign in from the `leaderboard` folder with `npx wrangler login`.
+3. Run `npm --prefix leaderboard run release`. The first time it creates the database, writes its `database_id` into `leaderboard/wrangler.jsonc`, and asks you to choose a `workers.dev` name, which will be public.
+4. Put the `https://….workers.dev` address it prints in `.env.production` as `VITE_LEADERBOARD_URL`.
+5. Commit and push to publish the game.
+
+To remove somebody's results yourself, run this in the `leaderboard` folder with their name (Julympics medals are in the `championships` table):
+
+```bash
+npx wrangler d1 execute julympics --remote --command "DELETE FROM results WHERE name = 'Name'"
+```
+
 ## Tuning
 
 - Rival strength lives in `src/data/athletes.ts`; difficulty multipliers in `src/race/race.ts`.

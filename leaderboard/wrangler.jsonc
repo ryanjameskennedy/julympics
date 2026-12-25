@@ -1,0 +1,28 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "julympics-leaderboard",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-04-01",
+	"send_metrics": false,
+	"vars": {
+		"ALLOWED_ORIGINS": "https://ryanjameskennedy.github.io http://localhost:5173"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "julympics",
+			"migrations_dir": "migrations",
+			"database_id": "7d5598a9-93cb-4036-b983-9db34a2cef52"
+		}
+	],
+	"ratelimits": [
+		{
+			"name": "WRITES",
+			"namespace_id": "2412",
+			"simple": {
+				"limit": 20,
+				"period": 60
+			}
+		}
+	]
+}

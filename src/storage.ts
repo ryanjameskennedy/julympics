@@ -103,6 +103,14 @@ export function addRecord(record: ResultRecord): void {
   write('history', history.slice(-MAX_HISTORY));
 }
 
+export function renameLastRecord(name: string): void {
+  const history = loadHistory();
+  const last = history.at(-1);
+  if (!last) return;
+  last.name = name;
+  write('history', history);
+}
+
 export interface Best {
   score: number;
   rank: number;

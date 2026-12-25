@@ -3,6 +3,7 @@ import { sfx } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH, PLAYER_NATION } from '../config';
 import { CATEGORY_NAMES } from '../data/athletes';
 import { NATIONS } from '../data/nations';
+import { sendResults } from '../online/leaderboard';
 import { DIFFICULTIES } from '../race/race';
 import { EVENTS, JULYMPICS_ORDER } from '../events/events';
 import { launchEvent } from '../events/launch';
@@ -91,6 +92,7 @@ export class StandingsScene extends Phaser.Scene {
         winnerNation: table[0].nation,
       });
       clearChampionship();
+      void sendResults().catch(() => undefined);
       button(this, 960, 650, 160, 50, 'Records', () => this.scene.start('Records'), { size: 19 });
       button(this, 1135, 650, 170, 50, 'Main menu', () => this.scene.start('Menu'), { primary: true, size: 19 });
       this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('Menu'));

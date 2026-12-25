@@ -25,6 +25,7 @@ import { DIFFICULTIES } from '../race/race';
 import { drawSledBack } from '../ui/athletes';
 import { hash } from '../ui/scenery';
 import { shade } from '../ui/skier';
+import { say, TOUCH, type Pad } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { ordinal, shortTime } from '../util/format';
 import { clamp } from '../util/random';
@@ -99,6 +100,16 @@ function mountain(a: number, layer: number): number {
     ? 70 + 34 * Math.sin(a * 3 + 1) + 22 * Math.sin(a * 7 + 2) + 10 * Math.sin(a * 13 + 0.5)
     : 30 + 14 * Math.sin(a * 5 + 3) + 9 * Math.sin(a * 11 + 1) + 5 * Math.sin(a * 23);
 }
+
+const PUSH_PADS: Pad[] = [
+  { key: 'KeyA', label: 'L', at: 'left' },
+  { key: 'KeyD', label: 'R', at: 'right' },
+  { key: 'Space', label: 'JUMP IN', at: 'upper-right' },
+];
+const STEER_PADS: Pad[] = [
+  { key: 'KeyA', label: '←', at: 'left' },
+  { key: 'KeyD', label: '→', at: 'right' },
+];
 
 export class MonobobScene extends EventScene {
   private run = 1;
@@ -180,8 +191,9 @@ export class MonobobScene extends EventScene {
       this.run === 1
         ? 'Run 1 of 2 · push hard, jump in before the red line, then ride the glowing line'
         : `Run 2 of 2 · run 1: ${shortTime(this.state.player[0])}`;
-    if (this.run === 1) this.showIntro('monobob', note, () => this.showTip('Alternate A and D to push off!', 3, 640));
-    else this.showTip('Alternate A and D to push off!', 3, 640);
+    const pushTip = say('Alternate A and D to push off!', 'Alternate L and R to push off!');
+    if (this.run === 1) this.showIntro('monobob', note, () => this.showTip(pushTip, 3, 640));
+    else this.showTip(pushTip, 3, 640);
     this.draw();
   }
 
@@ -193,7 +205,7 @@ export class MonobobScene extends EventScene {
       if (side === this.lastPush) {
         this.sled.v *= 0.94;
         sfx.stumble();
-        this.showTip('Stumble! Alternate A and D', 1, 640);
+        this.showTip(say('Stumble! Alternate A and D', 'Stumble! Alternate L and R'), 1, 640);
       } else {
         pushStroke(this.sled);
         sfx.push(0.6);
@@ -222,6 +234,7 @@ export class MonobobScene extends EventScene {
   update(_time: number, delta: number): void {
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
+    this.pads(this.phase === 'finished' ? [] : this.phase === 'ride' ? STEER_PADS : PUSH_PADS);
     if (!this.busy || this.phase === 'finished') this.tick(dt);
     this.draw();
   }
@@ -586,10 +599,12 @@ export class MonobobScene extends EventScene {
 
     if (this.phase === 'ready' || this.phase === 'push') {
       const toLine = LOAD_LINE - sled.s;
-      const next = this.lastPush === 'A' ? 'D' : this.lastPush === 'D' ? 'A' : 'A / D';
+      const [left, right] = TOUCH ? ['L', 'R'] : ['A', 'D'];
+      const next = this.lastPush === 'A' ? right : this.lastPush === 'D' ? left : `${left} / ${right}`;
+      const jump = say('SPACE to jump in', 'JUMP IN');
       const urgent = this.phase === 'push' && toLine < 12;
       this.promptText
-        .setText(urgent ? `SPACE to jump in!  ${toLine.toFixed(0)} m` : `PUSH  ${next}   ·   jump in (SPACE) before the red line: ${toLine.toFixed(0)} m`)
+        .setText(urgent ? `${jump}!  ${toLine.toFixed(0)} m` : `PUSH  ${next}   ·   ${jump} before the red line: ${toLine.toFixed(0)} m`)
         .setColor(urgent ? '#fecc02' : '#ffffff')
         .setVisible(true);
       this.panel(g, GAME_WIDTH / 2 - 160, 640, 320, 40);

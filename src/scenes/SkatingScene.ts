@@ -24,6 +24,7 @@ import { DIFFICULTIES } from '../race/race';
 import { drawSkater } from '../ui/athletes';
 import { drawFlag } from '../ui/flags';
 import { hash } from '../ui/scenery';
+import { say, type Pad } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { ordinal, shortName, shortTime } from '../util/format';
 import { clamp } from '../util/random';
@@ -47,6 +48,12 @@ const RATING: Record<PushRating, [string, string]> = {
   wrong: ['OUT OF RHYTHM', '#ff6b6b'],
   double: ['STUMBLE', '#ff6b6b'],
 };
+
+const PADS: Pad[] = [
+  { key: 'KeyA', label: 'L', at: 'left' },
+  { key: 'KeyD', label: 'R', at: 'right' },
+  { key: 'Space', label: 'LEAN', at: 'upper-right', toggle: true },
+];
 
 export class SkatingScene extends EventScene {
   private phase: Phase = 'waiting';
@@ -117,8 +124,8 @@ export class SkatingScene extends EventScene {
     this.ratingText = text(this, BAR_X, BAR_Y - 42, '', 22, '#ffffff', { stroke: '#0b2545', strokeThickness: 5 }).setOrigin(0.5).setDepth(21);
     this.modeText = text(this, BAR_X, BAR_Y + 26, '', 14, '#ffffff').setOrigin(0.5).setDepth(21);
     this.keyLabels = [
-      text(this, BAR_X - BAR_HALF - 38, BAR_Y, 'A ←', 16, '#0b2545').setOrigin(0.5).setDepth(22),
-      text(this, BAR_X + BAR_HALF + 38, BAR_Y, '→ D', 16, '#0b2545').setOrigin(0.5).setDepth(22),
+      text(this, BAR_X - BAR_HALF - 38, BAR_Y, say('A ←', 'L'), 16, '#0b2545').setOrigin(0.5).setDepth(22),
+      text(this, BAR_X + BAR_HALF + 38, BAR_Y, say('→ D', 'R'), 16, '#0b2545').setOrigin(0.5).setDepth(22),
     ];
 
     this.space = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
@@ -207,6 +214,9 @@ export class SkatingScene extends EventScene {
   update(_time: number, delta: number): void {
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
+    const leaning = this.space.isDown;
+    const shouldLean = curveAhead(this.skater.s) !== null;
+    this.pads(this.phase === 'done' ? [] : PADS, this.phase === 'racing' && leaning !== shouldLean ? 'Space' : null);
     if (!this.busy) {
       if (this.phase === 'ready') {
         this.readyTimer += dt;
@@ -239,9 +249,9 @@ export class SkatingScene extends EventScene {
       this.showToast(`100 m: ${this.split100.toFixed(2)} · ${shortName(this.opponent.name)} ${(10 + (ref - 37) * 0.27).toFixed(2)}`, 2.5);
     }
     const lean = leanState(st);
-    if (lean === 'wide') this.showTip('Drifting wide: hold SPACE through the curve', 1.2);
-    else if (lean === 'upright') this.showTip('Straight: let go of SPACE', 1.2);
-    else if (segmentAt(st.s + 22).radius && !segmentAt(st.s).radius) this.showTip('Curve ahead: hold SPACE through it', 1.2);
+    if (lean === 'wide') this.showTip(say('Drifting wide: hold SPACE through the curve', 'Drifting wide: tap LEAN'), 1.2);
+    else if (lean === 'upright') this.showTip(say('Straight: let go of SPACE', 'Straight: tap LEAN to stand up'), 1.2);
+    else if (segmentAt(st.s + 22).radius && !segmentAt(st.s).radius) this.showTip(say('Curve ahead: hold SPACE through it', 'Curve ahead: tap LEAN'), 1.2);
     if (st.s >= RACE_LENGTH) {
       const over = (st.s - RACE_LENGTH) / Math.max(1, st.v);
       this.finishTime = this.raceTime - over;
@@ -431,7 +441,7 @@ export class SkatingScene extends EventScene {
     }
     g.fillStyle(0xffffff, 1).fillRect(px2(st.lean) - 2, ly - 5, 5, 26);
     this.leanText
-      .setText(seg.radius ? 'CURVE · hold SPACE' : curveAhead(st.s) ? 'CURVE AHEAD · hold SPACE' : 'STRAIGHT · let go of SPACE')
+      .setText(seg.radius ? say('CURVE · hold SPACE', 'CURVE · LEAN on') : curveAhead(st.s) ? say('CURVE AHEAD · hold SPACE', 'CURVE AHEAD · LEAN on') : say('STRAIGHT · let go of SPACE', 'STRAIGHT · LEAN off'))
       .setPosition(lx + lw / 2, ly - 14)
       .setColor(curveAhead(st.s) ? '#fecc02' : '#c9d9ea');
 
@@ -458,6 +468,6 @@ export class SkatingScene extends EventScene {
     const markerX = BAR_X - Math.cos(Math.PI * 2 * this.beatPhase) * BAR_HALF;
     g.fillStyle(0xffffff, alpha).fillCircle(markerX, BAR_Y, 11);
     g.lineStyle(3, 0x0b2545, alpha).strokeCircle(markerX, BAR_Y, 11);
-    this.modeText.setText(this.phase === 'ready' ? 'Wait for the gun… do not move!' : 'A / D in rhythm · SPACE to lean in the curves · Esc to pause');
+    this.modeText.setText(this.phase === 'ready' ? 'Wait for the gun… do not move!' : say('A / D in rhythm · SPACE to lean in the curves · Esc to pause', ''));
   }
 }

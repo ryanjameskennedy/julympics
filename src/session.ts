@@ -4,7 +4,7 @@ import { NATIONS, type NationCode } from './data/nations';
 import { JULYMPICS_ORDER, type EventId } from './events/events';
 import type { SheetRow } from './events/sheet';
 import type { DifficultyId } from './race/race';
-import { clearSaved, readSaved, writeSaved } from './storage';
+import { clearSaved, loadSettings, readSaved, saveSettings, writeSaved } from './storage';
 
 export interface Session {
   name: string;
@@ -53,6 +53,13 @@ export function loadChampionship(): Championship | null {
 
 export function saveChampionship(c: Championship): void {
   writeSaved(KEY, c);
+}
+
+export function renamePlayer(name: string): void {
+  session = { ...session, name };
+  saveSettings({ ...loadSettings(), name });
+  const c = loadChampionship();
+  if (c) saveChampionship({ ...c, name });
 }
 
 export function clearChampionship(): void {

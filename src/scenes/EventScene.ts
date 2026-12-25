@@ -5,9 +5,20 @@ import { CATEGORY_NAMES } from '../data/athletes';
 import { EVENTS, JULYMPICS_ORDER, type EventId } from '../events/events';
 import type { ResultSheet } from '../events/sheet';
 import { eventsDone, getSession, loadChampionship, type Session } from '../session';
+import { controlsFor, say, TOUCH, touchPads, type Pad, type PadKey, type TouchPads } from '../ui/touch';
 import { button, text } from '../ui/widgets';
 import type { InterimData } from './InterimScene';
 import { openPause } from './PauseScene';
+
+const DESKTOP_INTRO = {
+  x: 240, y: 110, w: 800, h: 470, headerY: 146, small: 15, titleY: 184, title: 38, blurbY: 228, blurb: 17,
+  linesY: 268, lines: 18, noteY: 478, buttonY: 530, buttonW: 260, buttonH: 52, button: 21,
+};
+const PHONE_INTRO: typeof DESKTOP_INTRO = {
+  x: 90, y: 40, w: 1100, h: 640, headerY: 78, small: 20, titleY: 126, title: 50, blurbY: 180, blurb: 24,
+  linesY: 226, lines: 26, noteY: 548, buttonY: 618, buttonW: 420, buttonH: 82, button: 32,
+};
+const INTRO_LAYOUT = TOUCH ? PHONE_INTRO : DESKTOP_INTRO;
 
 export abstract class EventScene extends Phaser.Scene {
   protected session!: Session;
@@ -18,9 +29,11 @@ export abstract class EventScene extends Phaser.Scene {
   private subText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private tipText!: Phaser.GameObjects.Text;
+  private touch!: TouchPads;
 
   protected setupEvent(): void {
     this.session = getSession();
+    this.touch = touchPads(this);
     this.elapsed = 0;
     this.intro = false;
     this.ended = false;
@@ -79,6 +92,11 @@ export abstract class EventScene extends Phaser.Scene {
     openPause(this, { restart: (scenes) => scenes.start(key, {}) });
   }
 
+  protected pads(pads: Pad[], suggested: PadKey | null = null): void {
+    this.touch.show(this.intro || this.ended ? [] : pads);
+    this.touch.suggest(suggested);
+  }
+
   protected get busy(): boolean {
     return this.intro || this.ended || this.scene.isPaused();
   }
@@ -86,25 +104,26 @@ export abstract class EventScene extends Phaser.Scene {
   protected showIntro(event: EventId, note: string, onStart: () => void): void {
     this.intro = true;
     const def = EVENTS[event];
+    const L = INTRO_LAYOUT;
     const c = this.add.container(0, 0).setDepth(60);
     const shade = this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x05101c, 0.5).setOrigin(0).setInteractive();
     const g = this.add.graphics();
-    g.fillStyle(0x0b2545, 0.97).fillRoundedRect(240, 110, 800, 470, 18);
-    g.lineStyle(2, 0xfecc02, 0.8).strokeRoundedRect(240, 110, 800, 470, 18);
+    g.fillStyle(0x0b2545, 0.97).fillRoundedRect(L.x, L.y, L.w, L.h, 18);
+    g.lineStyle(2, 0xfecc02, 0.8).strokeRoundedRect(L.x, L.y, L.w, L.h, 18);
     const championship = this.session.championship ? loadChampionship() : null;
     const category = CATEGORY_NAMES[this.session.category].toUpperCase();
     const header = championship
       ? `JULYMPICS · ${category} · EVENT ${eventsDone(championship) + 1} OF ${JULYMPICS_ORDER.length}`
       : `SINGLE EVENT · ${category}`;
-    const top = text(this, 640, 146, header, 15, '#9fb8d6').setOrigin(0.5);
-    const title = text(this, 640, 184, def.name, 38, '#ffffff').setOrigin(0.5);
-    const blurb = text(this, 640, 228, def.blurb, 17, '#fecc02').setOrigin(0.5);
-    const lines = text(this, 290, 268, def.controls.map((l) => `•  ${l}`).join('\n'), 18, '#e6eef7', {
+    const top = text(this, 640, L.headerY, header, L.small, '#9fb8d6').setOrigin(0.5);
+    const title = text(this, 640, L.titleY, def.name, L.title, '#ffffff').setOrigin(0.5);
+    const blurb = text(this, 640, L.blurbY, def.blurb, L.blurb, '#fecc02').setOrigin(0.5);
+    const lines = text(this, L.x + 50, L.linesY, controlsFor(event).map((l) => `•  ${l}`).join('\n'), L.lines, '#e6eef7', {
       fontStyle: 'normal',
       lineSpacing: 10,
-      wordWrap: { width: 700 },
+      wordWrap: { width: L.w - 100 },
     });
-    const noteText = text(this, 640, 478, note, 16, '#9fb8d6', { align: 'center' }).setOrigin(0.5);
+    const noteText = text(this, 640, L.noteY, note, L.small + 1, '#9fb8d6', { align: 'center' }).setOrigin(0.5);
     let started = false;
     const start = () => {
       if (started) return;
@@ -118,7 +137,7 @@ export abstract class EventScene extends Phaser.Scene {
         onStart();
       });
     };
-    const go = button(this, 640, 530, 260, 52, 'Start  (Space)', start, { primary: true, size: 21 });
+    const go = button(this, 640, L.buttonY, L.buttonW, L.buttonH, say('Start  (Space)', 'Start'), start, { primary: true, size: L.button });
     c.add([shade, g, top, title, blurb, lines, noteText, go.bg, go.label]);
     this.input.keyboard?.on('keydown-SPACE', start);
     this.input.keyboard?.on('keydown-ENTER', start);

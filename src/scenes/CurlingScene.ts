@@ -23,6 +23,7 @@ import { entrants, form, type Entrant } from '../events/field';
 import { pointsGap, rankScored, type ResultSheet } from '../events/sheet';
 import { DIFFICULTIES } from '../race/race';
 import { drawStone } from '../ui/athletes';
+import { say, TOUCH, type Pad } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { ordinal, shortName } from '../util/format';
 import { clamp } from '../util/random';
@@ -39,6 +40,15 @@ const HOUSE_CY = 505;
 const TIME_SCALE = 2.2;
 const ME_COLOR = 0xfecc02;
 const THEM_COLOR = 0xc8102e;
+
+const AIM_PADS: Pad[] = [
+  { key: 'Space', label: 'THROW', at: 'right' },
+  { key: 'KeyQ', label: 'TURN', at: 'upper-right' },
+];
+const SWEEP_PADS: Pad[] = [
+  { key: 'KeyA', label: 'SWEEP', at: 'left' },
+  { key: 'KeyD', label: 'SWEEP', at: 'right' },
+];
 
 export class CurlingScene extends EventScene {
   private field!: Entrant[];
@@ -108,16 +118,16 @@ export class CurlingScene extends EventScene {
     kb.on('keyup-SPACE', () => this.release());
     this.input.mouse?.disableContextMenu();
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (this.phase === 'aim' && !this.busy && p.x < 644 && p.y > 318) this.aimY = clamp((p.y - HOUSE_CY) / HOUSE_SCALE, -2.1, 2.1);
+      if (this.phase === 'aim' && !this.busy && p.x < 644 && p.y > (TOUCH ? 250 : 318)) this.aimY = clamp((p.y - HOUSE_CY) / HOUSE_SCALE, -2.1, 2.1);
     });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.busy) return;
       if (p.rightButtonDown()) this.toggleSpin();
-      else if (this.phase === 'aim') this.startCharge();
+      else if (this.phase === 'aim' && !TOUCH) this.startCharge();
       else if (this.phase === 'scored') this.nextStone();
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
-      if (!p.rightButtonReleased()) this.release();
+      if (!TOUCH && !p.rightButtonReleased()) this.release();
     });
 
     this.setupStone();
@@ -174,6 +184,7 @@ export class CurlingScene extends EventScene {
   update(_time: number, delta: number): void {
     const real = Math.min(0.05, delta / 1000);
     this.elapsed += real;
+    this.pads(this.phase === 'aim' || this.phase === 'charge' ? AIM_PADS : this.phase === 'slide' || this.phase === 'travel' ? SWEEP_PADS : []);
     if (!this.busy) {
       if (this.phase === 'aim') {
         const move = (this.keys.down.isDown ? 1 : 0) - (this.keys.up.isDown ? 1 : 0);
@@ -233,7 +244,7 @@ export class CurlingScene extends EventScene {
               : 'Outside the house';
     if (points >= 8) sfx.fanfare();
     else if (points === 0) sfx.miss();
-    this.showBig(`${points}`, `${reason}\n${this.stoneIndex < TASKS.length - 1 ? 'SPACE or click for the next stone' : 'SPACE or click to finish'}`, points >= 8 ? '#fecc02' : '#ffffff');
+    this.showBig(`${points}`, `${reason}\n${say('SPACE or click', 'Tap')} ${this.stoneIndex < TASKS.length - 1 ? 'for the next stone' : 'to finish'}`, points >= 8 ? '#fecc02' : '#ffffff');
   }
 
   private nextStone(): void {
@@ -384,7 +395,7 @@ export class CurlingScene extends EventScene {
     } else this.boardText.setText(`Curlers to watch: ${this.curlers()}`);
 
     this.panel(g, 660, 318, 602, 384, 0.95);
-    const meterX = 1196;
+    const meterX = TOUCH ? 1080 : 1196;
     const top = 340;
     const h = 330;
     const wy = (w: number) => top + h - w * h;
@@ -397,8 +408,8 @@ export class CurlingScene extends EventScene {
     this.meterLabels[1].setPosition(meterX - 60, wy(0.47)).setColor('#b2f2bb');
     this.meterLabels[2].setPosition(meterX - 62, wy(0.28)).setColor('#ffe8a3');
 
-    const cx = 1060;
-    const cy = 470;
+    const cx = TOUCH ? 900 : 1060;
+    const cy = TOUCH ? 500 : 470;
     g.fillStyle(0x23466e, 1).fillCircle(cx, cy, 44);
     drawStone(g, cx, cy, 30, ME_COLOR, this.elapsed * this.spin * 1.5);
     g.lineStyle(3, 0xfecc02, 1).beginPath();
@@ -411,11 +422,13 @@ export class CurlingScene extends EventScene {
     g.fillStyle(0x7cfc9a, 1).fillRoundedRect(700, sweepY, Math.max(4, 300 * this.sweep), 16, 6);
     const lines =
       this.phase === 'aim'
-        ? ['AIM', 'Mouse or ↑ / ↓ moves the broom', 'Right-click, Q or E: change the turn', 'Hold SPACE or the mouse button to throw']
+        ? TOUCH
+          ? ['AIM', 'Drag on the house to move the broom', 'TURN: change the turn', 'Hold THROW, let go to throw']
+          : ['AIM', 'Mouse or ↑ / ↓ moves the broom', 'Right-click, Q or E: change the turn', 'Hold SPACE or the mouse button to throw']
         : this.phase === 'charge'
           ? ['WEIGHT', 'Release when the marker', 'is where you want it', '']
           : this.phase === 'travel' || this.phase === 'slide'
-            ? ['SWEEP!', 'Alternate A and D (or ← →)', 'Sweeping: further and straighter', '']
+            ? ['SWEEP!', say('Alternate A and D (or ← →)', 'Alternate the two SWEEP buttons'), 'Sweeping: further and straighter', '']
             : ['', '', '', ''];
     this.controlText.setText([...lines, '', '', '', 'Sweep'].join('\n'));
   }

@@ -2,18 +2,43 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b2545" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Julympics · Malva's Winter Games</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #0b2545; overflow: hidden; }
-      #game { width: 100%; height: 100%; }
-      canvas { display: block; }
+      html, body { margin: 0; height: 100%; background: #0b2545; overflow: hidden; overscroll-behavior: none; }
+      #game { display: flow-root; width: 100%; height: 100%; }
+      canvas { display: block; touch-action: none; }
+      #turn { display: none; }
+      .pads, .pads * { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      .pads { position: fixed; inset: 0; z-index: 5; pointer-events: none; --pad: clamp(66px, 23vh, 108px); --gap: 12px; }
+      .pad {
+        position: absolute; box-sizing: border-box; width: var(--pad); height: var(--pad); border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; text-align: center; pointer-events: auto;
+        font: 800 calc(var(--pad) * 0.19) / 1.1 "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        color: #fff; background: rgba(11, 37, 69, 0.62); border: 3px solid rgba(255, 255, 255, 0.65);
+      }
+      .pad.left, .pad.upper-left { left: max(var(--gap), env(safe-area-inset-left)); }
+      .pad.right, .pad.upper-right { right: max(var(--gap), env(safe-area-inset-right)); }
+      .pad.left, .pad.right { bottom: max(var(--gap), env(safe-area-inset-bottom)); }
+      .pad.upper-left, .pad.upper-right { bottom: calc(max(var(--gap), env(safe-area-inset-bottom)) + var(--pad) + var(--gap)); }
+      .pad.pause { --pad: 44px; left: max(var(--gap), env(safe-area-inset-left)); top: 27vh; font-size: 16px; border-width: 2px; opacity: 0.85; }
+      .pad.big { font-size: calc(var(--pad) * 0.4); }
+      .pad.on { background: rgba(254, 204, 2, 0.92); border-color: #fff; color: #0b2545; }
+      .pad.now { border-color: #fecc02; box-shadow: 0 0 0 5px rgba(254, 204, 2, 0.55); }
+      @media (orientation: portrait) and (pointer: coarse) {
+        #turn {
+          position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 18px; align-items: center; justify-content: center;
+          background: #0b2545; color: #fff; text-align: center; font: 700 22px/1.4 "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        }
+        #turn span { width: 96px; height: 54px; border: 4px solid #fecc02; border-radius: 10px; }
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <div id="turn"><span></span>Turn your phone sideways<br />to play Julympics</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

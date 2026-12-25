@@ -21,6 +21,7 @@ import { DIFFICULTIES } from '../race/race';
 import { drawSkierTop } from '../ui/athletes';
 import { drawFlag } from '../ui/flags';
 import { hash } from '../ui/scenery';
+import { type Pad } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { ordinal, shortTime } from '../util/format';
 import { EventScene } from './EventScene';
@@ -48,6 +49,12 @@ interface Spray {
   vy: number;
   life: number;
 }
+
+const PADS: Pad[] = [
+  { key: 'KeyA', label: '←', at: 'left' },
+  { key: 'KeyD', label: '→', at: 'right' },
+  { key: 'ArrowDown', label: 'TUCK', at: 'upper-right' },
+];
 
 export class SlalomScene extends EventScene {
   private run = 1;
@@ -130,6 +137,7 @@ export class SlalomScene extends EventScene {
   update(_time: number, delta: number): void {
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
+    this.pads(this.phase === 'finished' ? [] : PADS);
     if (!this.busy) {
       if (this.phase === 'countdown') this.tickCountdown(dt);
       else if (this.phase === 'racing') this.tickRace(dt);

@@ -6,6 +6,7 @@ import { EVENTS } from '../events/events';
 import { launchEvent } from '../events/launch';
 import { formatScore, type ResultSheet, type SheetRow } from '../events/sheet';
 import { biathlonSheet } from '../events/skiFlow';
+import { fetchEventBoard, hasAnswered, hasLeaderboard, isSharing, declineSharing, sendResults, startSharing } from '../online/leaderboard';
 import { getRace } from '../race/race';
 import { CATEGORY_NAMES } from '../data/athletes';
 import { getSession, loadChampionship, recordEventResult } from '../session';
@@ -13,6 +14,7 @@ import { addRecord, bestFor } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains } from '../ui/scenery';
 import { drawSkier } from '../ui/skier';
+import { openSharePrompt } from '../ui/sharePrompt';
 import { button, text } from '../ui/widgets';
 import { ordinal, shortName } from '../util/format';
 
@@ -34,6 +36,7 @@ export class ResultsScene extends Phaser.Scene {
   private confetti: Confetti[] = [];
   private confettiGfx!: Phaser.GameObjects.Graphics;
   private sheet!: ResultSheet;
+  private asking = false;
 
   constructor() {
     super('Results');
@@ -44,6 +47,7 @@ export class ResultsScene extends Phaser.Scene {
     this.cameras.main.fadeIn(400, 11, 37, 69);
     const sheet = data?.sheet ?? biathlonSheet(getRace());
     this.sheet = sheet;
+    this.asking = false;
     const session = getSession();
     const rows = sheet.rows;
     const me = rows.find((r) => r.isPlayer)!;
@@ -111,13 +115,15 @@ export class ResultsScene extends Phaser.Scene {
       button(this, 92, 650, 150, 52, 'Continue', () => this.scene.start('Standings'), { primary: true, size: 20 });
       button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
       button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
-      this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('Standings'));
+      this.onEnter(() => this.scene.start('Standings'));
     } else {
       button(this, 92, 650, 150, 52, 'Go again', () => this.again(), { primary: true, size: 20 });
       button(this, 252, 650, 150, 52, 'Records', () => this.scene.start('Records'), { size: 19 });
       button(this, 412, 650, 150, 52, 'Main menu', () => this.scene.start('Menu'), { size: 19 });
-      this.input.keyboard?.once('keydown-ENTER', () => this.again());
+      this.onEnter(() => this.again());
     }
+
+    if (!me.dnf) this.share(me.name);
 
     this.confettiGfx = this.add.graphics().setDepth(10);
     this.confetti = [];
@@ -135,6 +141,37 @@ export class ResultsScene extends Phaser.Scene {
           color: colors[i % colors.length],
         });
       }
+    }
+  }
+
+  private onEnter(go: () => void): void {
+    this.input.keyboard?.on('keydown-ENTER', (ev: KeyboardEvent) => !ev.repeat && !this.asking && go());
+  }
+
+  private share(playedAs: string): void {
+    if (!hasLeaderboard()) return;
+    const status = text(this, 250, 607, '', 16, '#9b6a00').setOrigin(0.5);
+    const show = (sending: Promise<void>) => {
+      status.setText('Sending to the leaderboard…');
+      sending
+        .then(() => fetchEventBoard(this.sheet.event, this.sheet.variant))
+        .then(({ rows, total }) => {
+          const place = rows.findIndex((r) => r.mine) + 1;
+          return place ? `Shared leaderboard: ${ordinal(place)} of ${total}` : 'Added to the shared leaderboard';
+        })
+        .catch(() => 'Leaderboard not reachable: it will be sent next time')
+        .then((line) => status.active && status.setText(line));
+    };
+    if (isSharing()) show(sendResults());
+    else if (!hasAnswered()) {
+      this.time.delayedCall(1200, () => {
+        this.asking = true;
+        openSharePrompt(this, playedAs, (name) => {
+          this.asking = false;
+          if (name) show(startSharing(name, playedAs));
+          else declineSharing();
+        });
+      });
     }
   }
 

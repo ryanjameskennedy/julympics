@@ -31,6 +31,7 @@ import { DIFFICULTIES } from '../race/race';
 import { drawJumper } from '../ui/athletes';
 import { drawFlag } from '../ui/flags';
 import { addSky, drawMountains, drawTree, hash } from '../ui/scenery';
+import { say, TOUCH, type Pad } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { ordinal } from '../util/format';
 import { clamp } from '../util/random';
@@ -54,6 +55,16 @@ const CAMERA_FOLLOW = 7.7;
 const CAMERA_ZOOM = 3.1;
 const POSE_TAU = 0.08;
 const TIP_Y = 585;
+
+const PADS: Partial<Record<string, Pad[]>> = {
+  gate: [{ key: 'Space', label: 'PUSH OFF', at: 'right' }],
+  inrun: [{ key: 'Space', label: 'JUMP', at: 'right' }],
+  flight: [
+    { key: 'ArrowUp', label: '↑', at: 'upper-left' },
+    { key: 'ArrowDown', label: '↓', at: 'left' },
+    { key: 'Space', label: 'LAND', at: 'right' },
+  ],
+};
 
 export class SkiJumpScene extends EventScene {
   private round = 1;
@@ -137,7 +148,7 @@ export class SkiJumpScene extends EventScene {
       s: kb.addKey(Phaser.Input.Keyboard.KeyCodes.S),
     };
     kb.on('keydown-SPACE', (ev: KeyboardEvent) => !ev.repeat && this.onSpace());
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => p.leftButtonDown() && this.onSpace());
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => p.leftButtonDown() && (!TOUCH || this.phase === 'scored') && this.onSpace());
 
     const start = inrunAt(0);
     this.cam = { x: start.x + 14, y: start.y - 6, s: 9 };
@@ -156,7 +167,7 @@ export class SkiJumpScene extends EventScene {
   }
 
   private readyAtGate(): void {
-    this.showBig('', `Round ${this.round} · ${this.toBeat > 0 ? `${this.toBeat.toFixed(1)} m to take the lead` : 'Set the mark!'}\nPress SPACE to push off the bar`);
+    this.showBig('', `Round ${this.round} · ${this.toBeat > 0 ? `${this.toBeat.toFixed(1)} m to take the lead` : 'Set the mark!'}\n${say('Press SPACE to push off the bar', 'PUSH OFF when you are ready')}`);
   }
 
   private roundTotals(round: number): Map<string, number> {
@@ -202,6 +213,7 @@ export class SkiJumpScene extends EventScene {
   update(_time: number, delta: number): void {
     const real = Math.min(0.05, delta / 1000);
     this.elapsed += real;
+    this.pads(PADS[this.phase] ?? []);
     if (!this.busy || this.phase === 'scored') this.step(real);
     this.draw(real);
   }
@@ -281,7 +293,7 @@ export class SkiJumpScene extends EventScene {
     this.showBig(
       `${this.distance.toFixed(1)} m`,
       `${landingText} · judges ${judges.map((j) => j.toFixed(1)).join('  ')}\n` +
-        `${points.toFixed(1)} points${this.round === 2 ? ` · total ${mine.toFixed(1)}` : ''} · ${ordinal(rank)} place\nSPACE to continue`,
+        `${points.toFixed(1)} points${this.round === 2 ? ` · total ${mine.toFixed(1)}` : ''} · ${ordinal(rank)} place\n${say('SPACE to continue', 'Tap to continue')}`,
       rank === 1 ? '#fecc02' : '#ffffff',
     );
     if (rank === 1) sfx.fanfare();
@@ -492,7 +504,7 @@ export class SkiJumpScene extends EventScene {
       g.fillStyle(0x7cfc9a, 1).fillRect(px(1.2), y, px(0) - px(1.2), 14);
       g.fillStyle(0xffffff, 1).fillCircle(px(Math.min(SLOWMO_ZONE, toEdge)), y + 7, 10);
       g.lineStyle(3, 0x0b2545, 1).strokeCircle(px(Math.min(SLOWMO_ZONE, toEdge)), y + 7, 10);
-      this.gaugeText.setText('TAKE-OFF: press SPACE in the green, at the edge').setPosition(GAME_WIDTH / 2, y - 18).setColor('#ffffff').setVisible(true);
+      this.gaugeText.setText(say('TAKE-OFF: press SPACE in the green, at the edge', 'TAKE-OFF: JUMP in the green, at the edge')).setPosition(GAME_WIDTH / 2, y - 18).setColor('#ffffff').setVisible(true);
     }
     if (this.phase === 'flight' && this.flight) {
       const f = this.flight;
@@ -517,7 +529,7 @@ export class SkiJumpScene extends EventScene {
         g.fillStyle(0x7cfc9a, 1).fillRect(px(2.6), y, px(0.2) - px(2.6), 14);
         g.fillStyle(0xffffff, 1).fillCircle(px(hag), y + 7, 10);
         g.lineStyle(3, 0x0b2545, 1).strokeCircle(px(hag), y + 7, 10);
-        this.gaugeText.setText('LANDING: press SPACE in the green for a telemark').setPosition(GAME_WIDTH / 2, y - 18).setColor('#ffffff').setVisible(true);
+        this.gaugeText.setText(say('LANDING: press SPACE in the green for a telemark', 'LANDING: LAND in the green for a telemark')).setPosition(GAME_WIDTH / 2, y - 18).setColor('#ffffff').setVisible(true);
       } else if (!f.landingReady) {
         this.gaugeText.setText('↑ / ↓ keep the body angle in the green').setPosition(GAME_WIDTH / 2, 670).setColor('#0b2545').setVisible(true);
       }

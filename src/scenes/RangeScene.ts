@@ -8,6 +8,7 @@ import { recordPracticeBout } from '../storage';
 import { drawFlag } from '../ui/flags';
 import { drawForest, ensureGradient } from '../ui/scenery';
 import { shade } from '../ui/skier';
+import { say, TOUCH, touchPads, type Pad, type TouchPads } from '../ui/touch';
 import { text } from '../ui/widgets';
 import { formatGap, formatTime, ordinal, shortName } from '../util/format';
 import { restartSkiEvent } from '../events/skiFlow';
@@ -67,7 +68,15 @@ function gauss(): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
 }
 
+const PADS: Pad[] = [
+  { key: 'KeyF', label: 'FIRE', at: 'right' },
+  { key: 'Space', label: 'BREATH', at: 'upper-right', toggle: true },
+];
+
 export class RangeScene extends Phaser.Scene {
+  private touch!: TouchPads;
+  private aimTarget: Vec = { x: 0, y: 0 };
+  private finger: { id: number; x: number; y: number } | null = null;
   private race!: Race;
   private leg!: Leg;
   private stance: Stance = 'prone';
@@ -149,6 +158,8 @@ export class RangeScene extends Phaser.Scene {
     this.pendingShot = false;
     this.wind = { speed: Math.round(Math.random() * 35) / 10, dir: Math.random() < 0.5 ? -1 : 1 };
     this.aimBase = { x: GAME_WIDTH / 2, y: TARGET_Y + 140 };
+    this.aimTarget = { ...this.aimBase };
+    this.finger = null;
     this.recoil = { y: 0, v: 0 };
     this.heart = { x: 0, y: 0, vx: 0, vy: 0 };
     this.nextBeatAt = 0.3;
@@ -209,7 +220,7 @@ export class RangeScene extends Phaser.Scene {
       this,
       GAME_WIDTH / 2,
       GAME_HEIGHT - 26,
-      'Mouse to aim · hold SPACE or RIGHT MOUSE to hold your breath · CLICK to fire',
+      say('Mouse to aim · hold SPACE or RIGHT MOUSE to hold your breath · CLICK to fire', 'Drag anywhere to aim · BREATH steadies the sight · FIRE to shoot'),
       15,
       '#c9d9ea',
     )
@@ -228,11 +239,14 @@ export class RangeScene extends Phaser.Scene {
     this.spaceKey = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     kb.on('keydown', this.onKey, this);
     this.input.on('pointerdown', this.onPointerDown, this);
+    if (TOUCH) this.input.on('pointermove', this.onDrag, this);
+    this.touch = touchPads(this);
     this.game.events.on('blur', this.onBlur, this);
     this.events.on('resume', this.onResume, this);
     this.events.once('shutdown', () => {
       kb.off('keydown', this.onKey, this);
       this.input.off('pointerdown', this.onPointerDown, this);
+      this.input.off('pointermove', this.onDrag, this);
       this.game.events.off('blur', this.onBlur, this);
       this.events.off('resume', this.onResume, this);
       this.input.setDefaultCursor('default');
@@ -296,6 +310,7 @@ export class RangeScene extends Phaser.Scene {
       return;
     }
     if (ev.code === 'KeyM') toggleMute();
+    if (ev.code === 'KeyF') this.shoot();
     if (this.practice && this.phase === 'done') {
       if (ev.code === 'KeyT') this.nextPracticeRound(this.stance === 'prone' ? 'standing' : 'prone');
       if (ev.code === 'Enter') this.nextPracticeRound(this.stance);
@@ -316,6 +331,19 @@ export class RangeScene extends Phaser.Scene {
       this.nextPracticeRound(this.stance);
       return;
     }
+    if (TOUCH) this.finger = { id: pointer.id, x: pointer.x, y: pointer.y };
+    else this.shoot();
+  }
+
+  private onDrag(pointer: Phaser.Input.Pointer): void {
+    if (!pointer.isDown || pointer.id !== this.finger?.id) return;
+    this.aimTarget.x = Phaser.Math.Clamp(this.aimTarget.x + pointer.x - this.finger.x, 0, GAME_WIDTH);
+    this.aimTarget.y = Phaser.Math.Clamp(this.aimTarget.y + pointer.y - this.finger.y, 0, GAME_HEIGHT);
+    this.finger.x = pointer.x;
+    this.finger.y = pointer.y;
+  }
+
+  private shoot(): void {
     if (this.phase === 'arrive') this.pendingShot = true;
     else this.fire();
   }
@@ -379,7 +407,7 @@ export class RangeScene extends Phaser.Scene {
       this.registry.set('practiceSession', session);
       recordPracticeBout(this.stance, hitsCount, SHOTS);
       const other = this.stance === 'prone' ? 'standing' : 'prone';
-      detail = `${this.legTime.toFixed(1)} s · session ${session.hits}/${session.shots}\nClick or Enter: again · T: ${other} · Esc: menu`;
+      detail = `${this.legTime.toFixed(1)} s · session ${session.hits}/${session.shots}\n${say(`Click or Enter: again · T: ${other} · Esc: menu`, 'Tap for another round')}`;
     } else if (this.race.timePenalty) {
       detail = `+${this.misses * PENALTY_SECONDS} s penalty`;
     } else {
@@ -418,6 +446,9 @@ export class RangeScene extends Phaser.Scene {
     const dt = Math.min(0.05, delta / 1000);
     this.elapsed += dt;
     const sk = this.skier;
+    if (this.phase !== 'done') this.touch.show(PADS);
+    else if (!this.practice) this.touch.show([]);
+    else this.touch.show([{ key: 'KeyT', label: this.stance === 'prone' ? 'STAND' : 'PRONE', at: 'right' }]);
 
     if (this.phase !== 'done') {
       this.legTime += dt;
@@ -446,8 +477,9 @@ export class RangeScene extends Phaser.Scene {
 
     const pointer = this.input.activePointer;
     const k = 1 - Math.exp(-dt / 0.1);
-    this.aimBase.x += (pointer.worldX - this.aimBase.x) * k;
-    this.aimBase.y += (pointer.worldY - this.aimBase.y) * k;
+    const target = TOUCH ? this.aimTarget : { x: pointer.worldX, y: pointer.worldY };
+    this.aimBase.x += (target.x - this.aimBase.x) * k;
+    this.aimBase.y += (target.y - this.aimBase.y) * k;
 
     const wantsHold = this.spaceKey.isDown || pointer.rightButtonDown();
     const gasping = t < this.gaspUntil;

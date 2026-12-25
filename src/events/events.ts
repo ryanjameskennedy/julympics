@@ -11,6 +11,7 @@ export interface EventDef {
   unit: 'time' | 'points';
   blurb: string;
   controls: string[];
+  touch: string[];
 }
 
 export const EVENTS: Record<EventId, EventDef> = {
@@ -25,6 +26,12 @@ export const EVENTS: Record<EventId, EventDef> = {
     controls: [
       'A and D (or ← and →) in time with the marker to push, SHIFT to sprint, S / ↓ to tuck',
       'At the range: aim with the mouse, hold SPACE or right mouse to hold your breath, click to fire',
+      'Each miss costs a 150 m penalty loop (45 s in the Individual)',
+    ],
+    touch: [
+      'L and R in time with the marker to push. Tap SPRINT to go harder, tap again to ease off',
+      'Hold TUCK on the downhills to rest',
+      'At the range: drag anywhere to aim, tap BREATH to hold your breath, then FIRE',
       'Each miss costs a 150 m penalty loop (45 s in the Individual)',
     ],
   },
@@ -42,6 +49,12 @@ export const EVENTS: Record<EventId, EventDef> = {
       'SPACE again when the landing gauge turns green for a telemark landing',
       'Distance points (60 at the K-point, 2 per metre) plus style from five judges',
     ],
+    touch: [
+      'PUSH OFF, then JUMP at the edge of the table. Time slows down so you can hit it',
+      '↑ and ↓ in the air to keep your body angle in the green zone',
+      'LAND when the landing gauge turns green for a telemark landing',
+      'Distance points (60 at the K-point, 2 per metre) plus style from five judges',
+    ],
   },
   skating: {
     id: 'skating',
@@ -54,6 +67,12 @@ export const EVENTS: Record<EventId, EventDef> = {
     controls: [
       'Wait for the gun, then alternate A and D (or ← and →) in time with the marker',
       'Hold SPACE through each curve to lean in, and let go on the straights',
+      'Lean in late and you drift wide; leaning on a straight slows you down',
+      'One false start is a warning, a second one disqualifies you',
+    ],
+    touch: [
+      'Wait for the gun, then alternate L and R in time with the marker',
+      'Tap LEAN going into each curve and tap it again coming out',
       'Lean in late and you drift wide; leaning on a straight slows you down',
       'One false start is a warning, a second one disqualifies you',
     ],
@@ -72,6 +91,12 @@ export const EVENTS: Record<EventId, EventDef> = {
       'Hold ↓ / S to tuck when running straight',
       'A missed gate costs 3 s while you climb back',
     ],
+    touch: [
+      'Hold ← or → to steer. Pass between the two poles of every gate',
+      'Turn early and smoothly to keep your speed; sharp late turns skid and brake',
+      'Hold TUCK when running straight',
+      'A missed gate costs 3 s while you climb back',
+    ],
   },
   curling: {
     id: 'curling',
@@ -87,6 +112,12 @@ export const EVENTS: Record<EventId, EventDef> = {
       'Hold SPACE or the left mouse button to build the weight, release to throw',
       'Alternate A and D to sweep: the stone travels further and curls less',
     ],
+    touch: [
+      'Drag on the house to place the skip’s broom: that is where you aim',
+      'Tap TURN to switch the turn: the stone curls that way',
+      'Hold THROW to build the weight, let go to throw',
+      'Alternate the two SWEEP buttons: the stone travels further and curls less',
+    ],
   },
   monobob: {
     id: 'monobob',
@@ -101,6 +132,11 @@ export const EVENTS: Record<EventId, EventDef> = {
       '← / → to steer. Stay on the glowing line: it climbs the wall in the curves',
       'Skidding off the line and hitting the walls costs speed',
     ],
+    touch: [
+      'Alternate L and R to push the sled, then JUMP IN before the line',
+      'Hold ← or → to steer. Stay on the glowing line: it climbs the wall in the curves',
+      'Skidding off the line and hitting the walls costs speed',
+    ],
   },
   xc: {
     id: 'xc',
@@ -113,6 +149,11 @@ export const EVENTS: Record<EventId, EventDef> = {
     controls: [
       'Same skiing as biathlon, on a short course and without the rifle',
       'A and D in time with the marker, SHIFT to sprint, S / ↓ to tuck',
+      'Qualification against the clock, then a six-skier final head to head',
+    ],
+    touch: [
+      'Same skiing as biathlon, on a short course and without the rifle',
+      'L and R in time with the marker, tap SPRINT to go harder, hold TUCK downhill',
       'Qualification against the clock, then a six-skier final head to head',
     ],
   },
