@@ -8,11 +8,11 @@ export function launchEvent(scenes: Phaser.Scenes.ScenePlugin, event: EventId, v
   const s = getSession();
   if (event === 'biathlon') {
     startRace((variant as FormatId | undefined) ?? 'sprint', s.difficulty, s.name, { category: s.category });
-    scenes.start('Ski');
+    scenes.start('Ski', {});
   } else if (event === 'xc') {
     startXcSprint();
-    scenes.start('Ski');
+    scenes.start('Ski', {});
   } else {
-    scenes.start(EVENTS[event].scene);
+    scenes.start(EVENTS[event].scene, {});
   }
 }
