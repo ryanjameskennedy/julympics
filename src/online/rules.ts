@@ -1,5 +1,6 @@
 import type { Category } from '../data/athletes';
 import { EVENTS, type EventId } from '../events/events';
+import { distancePoints } from '../events/skijump';
 import type { DifficultyId } from '../race/race';
 
 export const NAME_LENGTH = 24;
@@ -11,6 +12,9 @@ const CATEGORIES: Category[] = ['women', 'men'];
 const FIRST_PLAY = Date.UTC(2026, 10, 1);
 const CLOCK_SLACK_MS = 10 * 60 * 1000;
 const THREE_HOURS = 3 * 60 * 60;
+const LONGEST_JUMP = 112;
+const BEST_STYLE = 60;
+export const BEST_TWO_JUMPS = 2 * (distancePoints(LONGEST_JUMP) + BEST_STYLE);
 
 interface BoardRule {
   event: EventId;
@@ -25,7 +29,7 @@ export const BOARD_RULES: BoardRule[] = [
   { event: 'biathlon', variant: 'individual', min: 1500, max: THREE_HOURS },
   { event: 'biathlon', variant: 'mass', min: 1500, max: THREE_HOURS },
   { event: 'biathlon', variant: 'timetrial', min: 300, max: THREE_HOURS },
-  { event: 'skijump', variant: 'skijump', min: 0, max: 340 },
+  { event: 'skijump', variant: 'skijump', min: 0, max: BEST_TWO_JUMPS },
   { event: 'slalom', variant: 'slalom', min: 70, max: THREE_HOURS },
   { event: 'skating', variant: 'skating', min: 34, max: THREE_HOURS },
   { event: 'curling', variant: 'curling', min: 0, max: 60, whole: true },

@@ -2,6 +2,7 @@ import { DEFAULT_PLAYER_NAME } from './config';
 import type { Category } from './data/athletes';
 import type { NationCode } from './data/nations';
 import { EVENTS, type EventId } from './events/events';
+import { BEST_TWO_JUMPS } from './online/rules';
 import type { DifficultyId, FormatId, Stance } from './race/race';
 
 const PREFIX = 'julympics.';
@@ -101,6 +102,12 @@ export function addRecord(record: ResultRecord): void {
   const history = loadHistory();
   history.push(record);
   write('history', history.slice(-MAX_HISTORY));
+}
+
+export function removeImpossibleJumps(): void {
+  const history = loadHistory();
+  const possible = history.filter((r) => r.event !== 'skijump' || r.score <= BEST_TWO_JUMPS);
+  if (possible.length < history.length) write('history', possible);
 }
 
 export function renameLastRecord(name: string): void {

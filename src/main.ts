@@ -14,7 +14,10 @@ import { SkiJumpScene } from './scenes/SkiJumpScene';
 import { SkiScene } from './scenes/SkiScene';
 import { SlalomScene } from './scenes/SlalomScene';
 import { StandingsScene } from './scenes/StandingsScene';
+import { removeImpossibleJumps } from './storage';
 import { setupTouch } from './ui/touch';
+
+removeImpossibleJumps();
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
